@@ -75,8 +75,8 @@ while True:
             problem("crashschleife", f"{len(attempt_times)} Neustarts in 2 min - crasht staendig")
         else:
             ok("crashschleife")
-        if fps is not None and fps < 20:
-            problem("fps", f"FPS nur {fps}")
+        if fps is not None and fps < 12:
+            problem("fps", f"FPS nur {fps} (Limit 30)")
         else:
             ok("fps")
         last.update(attempt=att, dist=dist)

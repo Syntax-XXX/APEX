@@ -20,7 +20,8 @@ local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
             maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1500, restartOnCrash = true,
             slowKmh = 10, slowTime = 10, maxGearWear = 0.30,
-            learn = true, noiseSt = 0.06, noiseTh = 0.18, evalEvery = 3 }
+            learn = true, noiseSt = 0.04, noiseTh = 0.18, evalEvery = 3,
+            assist = 0.5, steerSmooth = 0.25, ppGain = 1.6 }
 -- ---------- Lernprotokoll ----------
 local LOG, logAcc, NZ = nil, 0, { st = 0, th = 0, t = 9 }
 local prevCum, isEval = nil, false
@@ -274,6 +275,7 @@ local function drawOverlay()
       end
       if A.best then im.TextColored(GREEN, string.format("Bester: #%d  %d m  %.0f s  max %d km/h", A.best.nr, A.best.strecke, A.best.zeit, A.best.vmax)) end
       im.Text(string.format("Schalten: Netz %d / Regel %d %s", S.netShifts or 0, S.ruleShifts or 0, O.shiftBy and ("(zuletzt " .. O.shiftBy .. ")") or ""))
+      im.Text(string.format("Stuetzraeder (Spurhalter): %d %%", math.floor(P.assist * 100)))
       if (O.starting or 0) > 0 then im.TextColored(RED, "Motor wird gestartet ...") end
       local w = (E.wear or 0) * 100
       im.TextColored(col(w, 10, 20), string.format("Getriebe-Verschleiss max %.0f %% (Gang %d) - Reset ab %.0f %%", w, E.wearGear or 0, P.maxGearWear * 100))
@@ -300,6 +302,8 @@ local function checkNewModel()
   if not fh then return end
   local name = (fh:read("*l") or ""):gsub("%s", ""); fh:close()
   if name ~= "" and name ~= modelName and loadNet(name) then O.newModel = name; logOpen() end
+  local fa = io.open("apex/assist.txt", "r")
+  if fa then local x = tonumber(fa:read("*l") or ""); fa:close(); if x then P.assist = clamp(x, 0, 1) end end
 end
 
 local function newAttempt(reason)
@@ -392,7 +396,22 @@ local function onUpdate(dtReal, dtSim)
   O.v, O.lat, O.sh, O.launch, O.cl = v * 3.6, latE, sh, false, cl
 
   if mode == "fahrt" then
-    st = lastSt + clamp(st - lastSt, -P.steerRate * dt, P.steerRate * dt); lastSt = st
+    -- Stuetzraeder: Pure-Pursuit-Spurhalter lenkt anteilig mit
+    local L = math.max(8, v * 0.9)
+    local tp = atDist(L)
+    local ex, ey = toEgo(tp - pos, fx, fy)
+    local pp = clamp(math.atan2(ey, ex) * P.ppGain, -1, 1)
+    O.pp, O.netSt = pp, st
+    st = (1 - P.assist) * st + P.assist * pp
+    -- Lenkgrenze nach Tempo (bei 60 km/h ca. 0.4)
+    local smax = clamp(7 / (v + 3), 0.25, 1)
+    -- Erkundung Lenkung (vor Daempfung, damit sie gedaempft wird)
+    if P.learn and not isEval then st = st + NZ.st end
+    st = clamp(st, -smax, smax)
+    -- Daempfung (Tiefpass) + Ratenlimit
+    local a = clamp(dt / (P.steerSmooth + dt), 0, 1)
+    local tgt = lastSt + (st - lastSt) * a
+    st = lastSt + clamp(tgt - lastSt, -P.steerRate * dt, P.steerRate * dt); lastSt = st
     local gear = E.gear or 0
     -- Notfall-Anfahrhilfe: nur wenn APEX > 3 s steht. Schleifende Kupplung nach Drehzahl.
     if v < 1.0 then S.standT = (S.standT or 0) + dt else S.standT = 0 end
@@ -434,7 +453,7 @@ local function onUpdate(dtReal, dtSim)
     if P.learn and not isEval then
       NZ.t = NZ.t + dt
       if NZ.t > 0.4 then NZ.t = 0; NZ.st = gauss() * P.noiseSt; NZ.th = gauss() * P.noiseTh end
-      st = clamp(st + NZ.st, -1, 1); th = clamp(th + NZ.th, 0, 1)
+      th = clamp(th + NZ.th, 0, 1)
     end
     -- Mindestgas bei niedrigem Tempo (ausser APEX will bremsen)
     if v < 8.3 and br < 0.2 and not O.launch then th = math.max(th, 0.4) end

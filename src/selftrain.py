@@ -164,16 +164,23 @@ def dyn_cycle(n_done):
     if last:
         log(f"Versuch fertig: {last['model']} {'BEWERTUNG' if last['eval'] else 'Lernen'} | {last['prog']:.0f} m in {last['time']:.0f} s | {last['reason']}")
     if last and last["eval"]:
-        sc = last["prog"] + 0.5 * last["prog"] / max(last["time"], 1) * 3.6
+        # Bewertung = Durchschnitt der letzten 3 Bewertungsfahrten der aktuellen Lernlinie
+        evs = [e for e in eps if e["eval"]][-3:]
+        sc = float(np.mean([e["prog"] + 0.5 * e["prog"] / max(e["time"], 1) * 3.6 for e in evs]))
         cs = st["champion_score"]
-        if cs is None or sc >= cs:
+        log(f"Bewertung (Schnitt letzte {len(evs)}): {sc:.0f} | Champion {st['champion']} {cs}")
+        if len(evs) >= 3 and (cs is None or sc >= cs):
             if last["model"] != st["champion"]:
-                log(f"NEUER CHAMPION {last['model']}: Score {sc:.0f} (vorher {cs})")
+                log(f"NEUER CHAMPION {last['model']}: Schnitt {sc:.0f} (vorher {cs})")
                 st["history"].append({"zeit": time.time(), "champion": last["model"], "score": sc})
             st["champion"], st["champion_score"] = last["model"], sc
-        elif sc < 0.6 * cs:
-            log(f"{last['model']} deutlich schlechter ({sc:.0f} < {cs:.0f}) - lerne wieder ab Champion {st['champion']}")
+        elif cs is not None and sc < 0.5 * cs and len(evs) >= 3:
+            log(f"Lernlinie deutlich schlechter ({sc:.0f} < {cs:.0f}) - zurueck zu Champion {st['champion']}")
             st["base"] = st["champion"]
+        # Stuetzraeder abbauen je besser er wird (0.6 -> 0.15)
+        assist = float(np.clip(0.6 - 0.45 * sc / 2114, 0.15, 0.6))
+        (GAME / "assist.txt").write_text(f"{assist:.2f}\n")
+        log(f"Stuetzraeder jetzt {assist:.0%}")
     name = train_round(st, eps)
     if name:
         st["base"] = name
