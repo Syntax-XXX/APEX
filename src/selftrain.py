@@ -93,6 +93,10 @@ def returns(e):
     r = e["rows"]
     prog = r[:, 1]
     rew = np.diff(prog, append=prog[-1])
+    # Sauberkeit: Abstand zur Mitte und hektisches Lenken kosten Punkte
+    lat = np.abs(r[:, 8 + 37] * 5)                     # m neben der Ideallinie
+    dst = np.abs(np.diff(r[:, 3], prepend=r[0, 3]))    # Lenkwechsel pro 0,1 s
+    rew = rew - 0.08 * np.maximum(lat - 1.0, 0) - 1.5 * dst
     pen = next((v for k, v in PENALTY.items() if e["reason"].startswith(k)), 0)
     rew[-1] -= pen
     if e["reason"].startswith("Runde"):
@@ -211,6 +215,9 @@ GEN_RUNS = 4   # Versuche pro Modell und Generation
 
 def ep_score(e):
     sc = e["prog"] + 0.5 * e["prog"] / max(e["time"], 1) * 3.6
+    r = e["rows"]
+    sc -= 60 * float(np.mean(np.abs(r[:, 8 + 37] * 5)))          # Schnitt Abstand zur Mitte
+    sc -= 400 * float(np.mean(np.abs(np.diff(r[:, 3]))))           # Lenkunruhe
     if e["reason"].startswith("Runde"):
         sc += 300 + max(0.0, 200 - float(e["reason"].split()[1])) * 3
     return sc

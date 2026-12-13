@@ -21,7 +21,7 @@ local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, l
             maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1500, restartOnCrash = true,
             slowKmh = 10, slowTime = 10, maxGearWear = 0.30,
             learn = true, noiseSt = 0.04, noiseTh = 0.18, evalEvery = 3,
-            assist = 0.5, steerSmooth = 0.25, ppGain = 1.6, aLat = 8.0, aBrake = 7.0 }
+            assist = 0.5, steerSmooth = 0.3, ppGain = 1.3, yawDamp = 0.08, aLat = 8.0, aBrake = 7.0 }
 -- ---------- Lernprotokoll ----------
 local LOG, logAcc, NZ = nil, 0, { st = 0, th = 0, t = 9 }
 local prevCum, isEval = nil, false
@@ -403,12 +403,14 @@ local function onUpdate(dtReal, dtSim)
 
   if mode == "fahrt" then
     -- Stuetzraeder: Pure-Pursuit-Spurhalter lenkt anteilig mit
-    local L = math.max(8, v * 0.9)
+    local L = math.max(10, v * 1.3)   -- weiter vorausschauen = ruhigere Linie
     local tp = atDist(L)
     local ex, ey = toEgo(tp - pos, fx, fy)
     local pp = clamp(-math.atan2(ey, ex) * P.ppGain, -1, 1)  -- BeamNG: +Lenkung = rechts
     O.pp, O.netSt = pp, st
     st = (1 - P.assist) * st + P.assist * pp
+    -- Gierdaempfung: bremst Pendeln (yaw>0 = links drehen, +Lenkung = rechts)
+    if not O.slide then st = st + P.yawDamp * yaw end
     -- Lenkgrenze nach Tempo (bei 60 km/h ca. 0.4)
     local smax = clamp(7 / (v + 3), 0.25, 1)
     local vlat = f[2] * 5
