@@ -1,8 +1,8 @@
 {
  "champion": "apex_v274",
- "champion_score": 184.388320429688,
+ "champion_score": 396.49447483810616,
  "candidate": null,
- "version": 280,
+ "version": 281,
  "history": [
   {
    "zeit": 1797179390.7801154,
@@ -72,11 +72,16 @@
  ],
  "base": "apex_v274",
  "gen": {
-  "phase": "champ",
-  "champ": [],
+  "phase": "cand",
+  "champ": [
+   1329.6822585574653,
+   0.7314365463799248,
+   -0.8425766191984465,
+   256.40678086777814
+  ],
   "cand": [],
-  "candidate": null,
+  "candidate": "apex_v281",
   "n": 9,
-  "seen": 324
+  "seen": 328
  }
 }

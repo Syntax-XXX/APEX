@@ -121,9 +121,17 @@ local function planRoute()
   for k, nd in pairs(m.nodes) do if (nd.pos - pos):length() > P.minDist then keys[#keys + 1] = k end end
   if #keys == 0 then for k in pairs(m.nodes) do keys[#keys + 1] = k end end
   local best
-  for _ = 1, 10 do
+  local fwd = vec3(dir.x, dir.y, 0):normalized()
+  for _ = 1, 30 do
     local p = map.getPath(start, keys[math.random(#keys)], 0.7)
-    if p and #p > 5 then best = p break end
+    if p and #p > 5 then
+      -- nur Routen, die nach vorne losgehen (max. 50 Grad Abweichung in den ersten ~20 m)
+      local a0 = m.nodes[p[1]].pos
+      local j = 2
+      while j < #p and (m.nodes[p[j]].pos - pos):length() < 20 do j = j + 1 end
+      local d1 = vec3(m.nodes[p[j]].pos.x - pos.x, m.nodes[p[j]].pos.y - pos.y, 0):normalized()
+      if d1:dot(fwd) > 0.64 then best = p break end
+    end
   end
   if not best then return false end
   local raw, rr = {}, {}
