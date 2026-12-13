@@ -184,8 +184,13 @@ end
 
 local function atDist(d)
   local target = cum[idx] + d
-  for i = idx, #path do if cum[i] >= target then return path[i] end end
-  return path[#path]
+  if cum[#path] < target then return path[#path] end
+  local lo, hi = idx, #path          -- binaere Suche statt linear (spart Lua-Zeit)
+  while lo < hi do
+    local mid = math.floor((lo + hi) / 2)
+    if cum[mid] < target then lo = mid + 1 else hi = mid end
+  end
+  return path[lo]
 end
 
 local function toEgo(d, fx, fy) return d.x * fx + d.y * fy, -d.x * fy + d.y * fx end
