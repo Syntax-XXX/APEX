@@ -29,7 +29,7 @@ MAX_SELF = 300_000      # nur die neuesten eigenen Samples (Speicher/Tempo)
 HUMAN_SHARE = 0.3       # Anteil Elias-Daten am Gesamtgewicht (Anker gegen Verlernen)
 MIN_SELF = 300          # erst trainieren, wenn genug eigene Fahrt da ist
 MIN_EVAL = 1            # Bewertungsversuche pro Modell vor Urteil
-EPOCHS = 8               # pro Generation
+EPOCHS = 3               # behutsam: nur kleine Schritte weg vom Champion
 NF = 40
 
 def log(m):
@@ -145,7 +145,7 @@ def train_round(st, eps):
     X = torch.cat([Xs, Xh]); Y = torch.cat([Ys, Yh]); W = torch.cat([w_self, w_h])
     W = W / W.mean()
     net = Net(NF, H).to(dev); net.load_state_dict(ck["state"])
-    opt = torch.optim.AdamW(net.parameters(), 3e-4, weight_decay=1e-4)
+    opt = torch.optim.AdamW(net.parameters(), 1e-4, weight_decay=1e-4)
     ce = nn.CrossEntropyLoss(reduction="none")
     net.train()
     for ep in range(EPOCHS):
