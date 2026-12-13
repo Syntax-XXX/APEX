@@ -19,17 +19,24 @@ local showOverlay = true
 local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
             maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1500, restartOnCrash = true,
-            slowKmh = 10, slowTime = 10 }
+            slowKmh = 10, slowTime = 10, maxGearWear = 0.30 }
 local slowT = 0
 local startPose = nil          -- {pos, rot} beim Start -> Neustartpunkt
 local A = { n = 0, list = {}, best = nil }  -- Versuche
 
 local VEH_QUERY = [[
 local e = electrics.values
-obj:queueGameEngineLua(string.format("apex.e(%d,%.1f,%.4f,%.4f,%.4f,%.4f,%.4f)", e.gearIndex or 0, e.rpm or 0, e.engineLoad or 0,
-  e.steering_input or 0, e.throttle_input or 0, e.brake_input or 0, e.clutch_input or 0))
+local gb = powertrain.getDevice("gearbox")
+local wmax, wg = 0, 0
+if gb and gb.synchroWear then for k, w in pairs(gb.synchroWear) do if (tonumber(w) or 0) > wmax then wmax, wg = w, k end end end
+local broken = gb and gb.isBroken and 1 or 0
+obj:queueGameEngineLua(string.format("apex.e(%d,%.1f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%d,%d)", e.gearIndex or 0, e.rpm or 0, e.engineLoad or 0,
+  e.steering_input or 0, e.throttle_input or 0, e.brake_input or 0, e.clutch_input or 0, wmax, tonumber(wg) or 0, broken))
 ]]
-function M.e(g, rpm, load, st, th, br, cl) E.gear, E.rpm, E.load, E.st, E.th, E.br, E.cl = g, rpm, load, st, th, br, cl end
+function M.e(g, rpm, load, st, th, br, cl, wear, wearGear, broken)
+  E.gear, E.rpm, E.load, E.st, E.th, E.br, E.cl = g, rpm, load, st, th, br, cl
+  E.wear, E.wearGear, E.gbBroken = wear or 0, wearGear or 0, broken == 1
+end
 
 local function clamp(x, a, b) return math.max(a, math.min(b, x)) end
 local function V(x) return vec3(x.x, x.y, x.z) end
@@ -250,6 +257,8 @@ local function drawOverlay()
       if A.best then im.TextColored(GREEN, string.format("Bester: #%d  %d m  %.0f s  max %d km/h", A.best.nr, A.best.strecke, A.best.zeit, A.best.vmax)) end
       im.Text(string.format("Schalten: Netz %d / Regel %d %s", S.netShifts or 0, S.ruleShifts or 0, O.shiftBy and ("(zuletzt " .. O.shiftBy .. ")") or ""))
       if (O.starting or 0) > 0 then im.TextColored(RED, "Motor wird gestartet ...") end
+      local w = (E.wear or 0) * 100
+      im.TextColored(col(w, 10, 20), string.format("Getriebe-Verschleiss max %.0f %% (Gang %d) - Reset ab %.0f %%", w, E.wearGear or 0, P.maxGearWear * 100))
       if (O.slowT or 0) > 2 then im.TextColored(RED, string.format("unter %d km/h seit %.0f s (Neustart bei %d s)", P.slowKmh, O.slowT, P.slowTime)) end
     end
     im.Text(string.format("Zeit %4.0f s  Strecke %.2f km  Schnitt %d km/h  Max %d", S.t or 0, (S.dist or 0) / 1000,
@@ -413,8 +422,11 @@ local function onUpdate(dtReal, dtSim)
   S.lastDmg = dmg
   if v * 3.6 < P.slowKmh then slowT = slowT + dt else slowT = 0 end
   O.slowT = slowT
-  if mode == "fahrt" and P.restartOnCrash and (crashed or offT > 1.5 or stuckT > 8 or slowT > P.slowTime) then
-    local why = crashed and "Crash" or (offT > 1.5 and "Abflug" or (slowT > P.slowTime and "zu langsam" or "festgesteckt"))
+  local gearDead = clock > 1.5 and (E.gbBroken or (E.wear or 0) > P.maxGearWear)
+  if mode == "fahrt" and P.restartOnCrash and (crashed or gearDead or offT > 1.5 or stuckT > 8 or slowT > P.slowTime) then
+    local why = crashed and "Crash" or (gearDead and string.format("Getriebe kaputt (Gang %d %.0f%%)", E.wearGear or 0, (E.wear or 0) * 100)
+      or (offT > 1.5 and "Abflug" or (slowT > P.slowTime and "zu langsam" or "festgesteckt")))
+    S.gearKills = (S.gearKills or 0) + (gearDead and 1 or 0)
     slowT = 0
     newAttempt(why)
     O.lastReason = why
@@ -471,6 +483,7 @@ function M.stats()
   local o = { mode = mode, model = modelName }
   for k, v in pairs(S) do if type(v) == "number" then o[k] = math.floor(v * 100) / 100 elseif k == "agree" then o.agree = v end end
   o.attempt, o.best, o.history, o.bestLap, o.laps = A.n, A.best, A.list, A.bestLap, A.laps
+  o.gearWear, o.gearWearGear = E.wear, E.wearGear
   o.lapRunning = clock - lapStart; o.route = ROUTE and math.floor(ROUTE.length) or nil
   o.avgKmh = (S.t or 0) > 0 and math.floor((S.dist or 0) / S.t * 3.6) or 0
   o.v, o.gear, o.lat, o.st, o.th, o.br, o.cl, o.rpm, o.launch = O.v, E.gear, O.lat, O.st, O.th, O.br, O.cl, E.rpm, O.launch
