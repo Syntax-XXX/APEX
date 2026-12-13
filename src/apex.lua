@@ -1017,7 +1017,7 @@ end
 -- Test: so wie Elias zuschaut - Echtzeit, kein Zufall, kein Protokoll, keine Modellwechsel
 function M.test(opts)
   opts = opts or {}
-  local cf = io.open("apex/current.txt", "r")
+  local cf = io.open("apex/champion.txt", "r") or io.open("apex/current.txt", "r")   -- Test = immer der Champion
   local cur = cf and (cf:read("*l") or ""):gsub("%s", "") or "apex_v1"
   if cf then cf:close() end
   opts.model = opts.model or cur

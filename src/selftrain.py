@@ -73,7 +73,9 @@ def load_state():
     if STATE.exists(): return json.load(open(STATE))
     return {"champion": "apex_v1", "champion_score": None, "candidate": None, "version": 1, "history": []}
 
-def save_state(st): json.dump(st, open(STATE, "w"), indent=1)
+def save_state(st):
+    json.dump(st, open(STATE, "w"), indent=1)
+    (GAME / "champion.txt").write_text(st["champion"] + "\n")   # fuer apex.test(): immer der beste
 
 def set_current(name):
     (GAME / "current.txt").write_text(name + "\n")
