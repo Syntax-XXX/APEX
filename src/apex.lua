@@ -332,6 +332,27 @@ local function newAttempt(reason)
     startPose = { pos = vec3(p1[1], p1[2], p1[3] + 0.5), rot = quatFromDir(dir, vec3(0, 0, 1)) }
     O.startFrac = frac
   end
+  if O.free then
+    -- zufaelliger Start im Strassennetz, entlang der Strasse ausgerichtet
+    local m = map.getMap()
+    local keys = {}
+    for k, nd in pairs(m.nodes) do
+      if nd.links and (nd.radius or 0) >= 3 then
+        local c = 0
+        for _ in pairs(nd.links) do c = c + 1 end
+        if c == 2 then keys[#keys + 1] = k end   -- keine Kreuzung
+      end
+    end
+    if #keys > 0 then
+      local k = keys[math.random(#keys)]
+      local nd = m.nodes[k]
+      local nb = {}
+      for l in pairs(nd.links) do nb[#nb + 1] = l end
+      local o = m.nodes[nb[math.random(#nb)]]
+      local dir = vec3(o.pos.x - nd.pos.x, o.pos.y - nd.pos.y, 0):normalized()
+      startPose = { pos = vec3(nd.pos.x, nd.pos.y, nd.pos.z + 0.5), rot = quatFromDir(dir, vec3(0, 0, 1)) }
+    end
+  end
   if startPose and veh then
     veh:queueLuaCommand("obj:requestReset(RESET_PHYSICS)")
     spawn.safeTeleport(veh, startPose.pos, startPose.rot)

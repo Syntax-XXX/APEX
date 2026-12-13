@@ -1,8 +1,8 @@
 {
  "champion": "apex_v274",
- "champion_score": 396.38675947198686,
+ "champion_score": 184.388320429688,
  "candidate": null,
- "version": 279,
+ "version": 280,
  "history": [
   {
    "zeit": 1797179390.7801154,
@@ -73,12 +73,10 @@
  "base": "apex_v274",
  "gen": {
   "phase": "champ",
-  "champ": [
-   -84.55631610465113
-  ],
+  "champ": [],
   "cand": [],
   "candidate": null,
-  "n": 8,
-  "seen": 317
+  "n": 9,
+  "seen": 324
  }
 }
