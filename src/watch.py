@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """APEX-Waechter: prueft alle 30 s Spiel + APEX, schreibt Log, meldet Probleme mit 'PROBLEM:'."""
 import json, time, subprocess, datetime, os
-B = ["python3", "/home/elias/.hermes/profiles/devteam/cache/scratch/bmcp.py"]
+B = ["python3", "/mnt/daten/beamng-ai/tools/bmcp.py"]
 LOG = "/mnt/daten/beamng-ai/logs/watch.log"
 INTERVAL = 30
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Schreibt APEX-Status fuer OBS (Textquelle 'aus Datei lesen') alle 2 s nach logs/stream.txt"""
 import json, subprocess, time
-B = ["python3", "/home/elias/.hermes/profiles/devteam/cache/scratch/bmcp.py"]
+B = ["python3", "/mnt/daten/beamng-ai/tools/bmcp.py"]
 OUT = "/mnt/daten/beamng-ai/logs/stream.txt"
 STATE = "/mnt/daten/beamng-ai/models/selftrain_state.json"
 while True:
