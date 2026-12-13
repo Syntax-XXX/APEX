@@ -648,7 +648,10 @@ local function begin(newMode, opts)
   S.netShifts, S.ruleShifts = 0, 0
   if newMode == "fahrt" and P.learn then logOpen() end
   if #path == 0 and ROUTE then mode = newMode return "APEX " .. newMode .. " (" .. modelName .. ") auf Elias-Runde " .. math.floor(ROUTE.length) .. " m" end
-  if not planRoute() then return "keine Route" end
+  if not planRoute() then
+    if opts.free then mode = newMode; newAttempt("Start"); return "APEX freie Fahrt: springe an zufaelligen Start" end
+    return "keine Route"
+  end
   mode = newMode
   return "APEX " .. newMode .. " (" .. modelName .. "), Route " .. math.floor(cum[#cum]) .. " m"
 end
