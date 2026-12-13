@@ -1,8 +1,8 @@
 {
- "champion": "apex_v12",
+ "champion": "apex_v147",
  "champion_score": null,
  "candidate": null,
- "version": 146,
+ "version": 180,
  "history": [
   {
    "zeit": 1797179390.7801154,
@@ -13,7 +13,12 @@
    "zeit": 1797179542.4796455,
    "champion": "apex_v12",
    "score": 1456.4069957826841
+  },
+  {
+   "zeit": 1797182241.2514856,
+   "champion": "apex_v147",
+   "score": 320.91880024737173
   }
  ],
- "base": "apex_v12"
+ "base": "apex_v147"
 }

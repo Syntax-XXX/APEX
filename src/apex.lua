@@ -400,7 +400,7 @@ local function onUpdate(dtReal, dtSim)
     local L = math.max(8, v * 0.9)
     local tp = atDist(L)
     local ex, ey = toEgo(tp - pos, fx, fy)
-    local pp = clamp(math.atan2(ey, ex) * P.ppGain, -1, 1)
+    local pp = clamp(-math.atan2(ey, ex) * P.ppGain, -1, 1)  -- BeamNG: +Lenkung = rechts
     O.pp, O.netSt = pp, st
     st = (1 - P.assist) * st + P.assist * pp
     -- Lenkgrenze nach Tempo (bei 60 km/h ca. 0.4)

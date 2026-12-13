@@ -172,6 +172,8 @@ def dyn_cycle(n_done):
         if len(evs) >= 3 and (cs is None or sc >= cs):
             if last["model"] != st["champion"]:
                 log(f"NEUER CHAMPION {last['model']}: Schnitt {sc:.0f} (vorher {cs})")
+                import shutil; (ROOT / "models" / "champions").mkdir(exist_ok=True)
+                for ext in (".pt", ".json"): shutil.copy(ROOT / "models" / f"{last['model']}{ext}", ROOT / "models" / "champions")
                 st["history"].append({"zeit": time.time(), "champion": last["model"], "score": sc})
             st["champion"], st["champion_score"] = last["model"], sc
         elif cs is not None and sc < 0.5 * cs and len(evs) >= 3:
@@ -191,7 +193,8 @@ def dyn_cycle(n_done):
 
 def prune(st, keep_last=5):
     """Speicher-Limit: nur Champion, aktuelle Basis, apex_v1 und die letzten 5 Modelle behalten"""
-    keep = {st["champion"], st.get("base"), "apex_v1"}
+    keep = {st["champion"], st.get("base"), "apex_v1"} | {h["champion"] for h in st.get("history", [])}
+    keep |= {f.stem for f in (ROOT / "models" / "champions").glob("*.pt")}
     vers = sorted(int(f.stem.split("_v")[1]) for f in (ROOT / "models").glob("apex_v*.pt"))
     keep |= {f"apex_v{v}" for v in vers[-keep_last:]}
     for v in vers:
