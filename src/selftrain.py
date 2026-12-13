@@ -29,7 +29,7 @@ MAX_SELF = 300_000      # nur die neuesten eigenen Samples (Speicher/Tempo)
 HUMAN_SHARE = 0.3       # Anteil Elias-Daten am Gesamtgewicht (Anker gegen Verlernen)
 MIN_SELF = 300          # erst trainieren, wenn genug eigene Fahrt da ist
 MIN_EVAL = 1            # Bewertungsversuche pro Modell vor Urteil
-EPOCHS = 4               # pro Versuch kurz nachlernen (dynamisch)
+EPOCHS = 8               # pro Generation
 NF = 40
 
 def log(m):
@@ -197,7 +197,7 @@ def dyn_cycle(n_done):
 
 def prune(st, keep_last=5):
     """Speicher-Limit: nur Champion, aktuelle Basis, apex_v1 und die letzten 5 Modelle behalten"""
-    keep = {st["champion"], st.get("base"), "apex_v1"} | {h["champion"] for h in st.get("history", [])}
+    keep = {st["champion"], st.get("base"), "apex_v1", (st.get("gen") or {}).get("candidate")} | {h["champion"] for h in st.get("history", [])}
     keep |= {f.stem for f in (ROOT / "models" / "champions").glob("*.pt")}
     vers = sorted(int(f.stem.split("_v")[1]) for f in (ROOT / "models").glob("apex_v*.pt"))
     keep |= {f"apex_v{v}" for v in vers[-keep_last:]}
@@ -206,6 +206,62 @@ def prune(st, keep_last=5):
         if n not in keep:
             for f in [ROOT / "models" / f"{n}.pt", ROOT / "models" / f"{n}.json", GAME / f"{n}.json"]:
                 f.unlink(missing_ok=True)
+
+GEN_RUNS = 4   # Versuche pro Modell und Generation
+
+def ep_score(e):
+    sc = e["prog"] + 0.5 * e["prog"] / max(e["time"], 1) * 3.6
+    if e["reason"].startswith("Runde"):
+        sc += 300 + max(0.0, 200 - float(e["reason"].split()[1])) * 3
+    return sc
+
+def gen_cycle():
+    """Generationen: Champion 4 Versuche -> Herausforderer trainieren -> 4 Versuche -> Vergleich"""
+    st = load_state()
+    g = st.setdefault("gen", {"phase": "champ", "champ": [], "cand": [], "candidate": None, "n": 0, "seen": 0})
+    eps = read_runs()
+    new = eps[g["seen"]:] if g["seen"] <= len(eps) else eps
+    g["seen"] = len(eps)
+    want = st["champion"] if g["phase"] == "champ" else g["candidate"]
+    for e in new:
+        tag = "Champion" if e["model"] == st["champion"] else ("Herausforderer" if e["model"] == g["candidate"] else "alt")
+        log(f"Versuch fertig: {e['model']} ({tag}) | {e['prog']:.0f} m in {e['time']:.0f} s | {e['reason']} | Punkte {ep_score(e):.0f}")
+        if e["model"] != want:
+            continue
+        g[g["phase"]].append(ep_score(e))
+    key = g["phase"]
+    if len(g[key]) < GEN_RUNS:
+        log(f"  Generation {g['n']}: {('Champion ' + st['champion']) if key == 'champ' else ('Herausforderer ' + str(g['candidate']))} {len(g[key])}/{GEN_RUNS}")
+        save_state(st); return
+    if key == "champ":
+        st["champion_score"] = float(np.mean(g["champ"]))
+        st["base"] = st["champion"]
+        name = train_round(st, eps)
+        if not name:
+            g["champ"] = []; save_state(st); return
+        g.update(phase="cand", candidate=name, cand=[])
+        set_current(name)
+        log(f"Generation {g['n']}: Champion {st['champion']} Schnitt {st['champion_score']:.0f} -> Herausforderer {name} faehrt jetzt {GEN_RUNS} Versuche")
+    else:
+        cm, km = float(np.mean(g["champ"])), float(np.mean(g["cand"]))
+        if km > cm:
+            log(f"NEUER CHAMPION {g['candidate']}: {km:.0f} vs {cm:.0f} (alt {st['champion']})")
+            st["history"].append({"zeit": time.time(), "champion": g["candidate"], "score": km})
+            import shutil; (ROOT / "models" / "champions").mkdir(exist_ok=True)
+            for ext in (".pt", ".json"): shutil.copy(ROOT / "models" / f"{g['candidate']}{ext}", ROOT / "models" / "champions")
+            st["champion"], st["champion_score"] = g["candidate"], km
+        else:
+            log(f"Herausforderer {g['candidate']} verworfen: {km:.0f} vs Champion {cm:.0f}")
+        # Stuetzraeder nach Leistung des Champions (0.6 -> 0.15), nur zwischen Generationen
+        best = max(cm, km)
+        assist = float(np.clip(0.6 - 0.45 * min(best, 2114) / 2114, 0.15, 0.6))
+        (GAME / "assist.txt").write_text(f"{assist:.2f}\n")
+        g["n"] += 1
+        g.update(phase="champ", champ=[], cand=[], candidate=None)
+        set_current(st["champion"])
+        log(f"Generation {g['n']}: Champion {st['champion']} faehrt {GEN_RUNS} Versuche | Stuetzraeder {assist:.0%}")
+    save_state(st)
+    prune(st)
 
 def count_ends():
     n = 0
@@ -245,14 +301,14 @@ def cycle():
 
 if __name__ == "__main__":
     if "--interval" not in sys.argv:
-        log(f"APEX-Selbsttraining DYNAMISCH gestartet (nach jedem Versuch), Geraet {dev}")
+        log(f"APEX-Selbsttraining GENERATIONEN gestartet ({GEN_RUNS} Versuche Champion / {GEN_RUNS} Herausforderer), Geraet {dev}")
         seen = count_ends()
         while True:
             try:
                 n = count_ends()
                 if n > seen:
                     seen = n
-                    dyn_cycle(n)
+                    gen_cycle()
             except Exception as ex:
                 log(f"FEHLER: {ex!r}")
             time.sleep(2)

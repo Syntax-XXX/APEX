@@ -2,7 +2,7 @@
  "champion": "apex_v240",
  "champion_score": 1370.6773701510458,
  "candidate": null,
- "version": 242,
+ "version": 271,
  "history": [
   {
    "zeit": 1797179390.7801154,
@@ -55,5 +55,13 @@
    "score": 1370.6773701510458
   }
  ],
- "base": "apex_v242"
+ "base": "apex_v271",
+ "gen": {
+  "phase": "champ",
+  "champ": [],
+  "cand": [],
+  "candidate": null,
+  "n": 1,
+  "seen": 245
+ }
 }
