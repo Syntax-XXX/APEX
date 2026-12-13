@@ -54,6 +54,8 @@ local function clamp(x, a, b) return math.max(a, math.min(b, x)) end
 local function V(x) return vec3(x.x, x.y, x.z) end
 
 -- ---------- Netz ----------
+local ACT = {}            -- Aktivierungen je Schicht (fuers Gehirn-Fenster)
+local BRAIN = nil         -- ausgewaehlte Neuronen je Schicht
 local function loadNet(name)
   local d = jsonReadFile("apex/" .. name .. ".json")
   if not d then return false end
@@ -62,8 +64,6 @@ local function loadNet(name)
   return true
 end
 
-local ACT = {}            -- Aktivierungen je Schicht (fuers Gehirn-Fenster)
-local BRAIN = nil         -- ausgewaehlte Neuronen je Schicht
 local function forward(x)
   local h = {}
   for i = 1, #x do h[i] = (x[i] - NET.mu[i]) / NET.sd[i] end
@@ -164,9 +164,19 @@ local function planRoute()
   if not best and veh and V(veh:getVelocity()):length() > 3 then best = fallback end
   if not best then return false end
   local raw, rr = {}, {}
+  if not ROUTE then
+    -- Route beginnt direkt am Auto (sonst liegt der erste Knoten oft 10-20 m voraus)
+    local n0 = m.nodes[best[1]]
+    local r0 = n0 and n0.radius or 4
+    local off = (P.laneKeep and r0 >= 3.5) and math.min(r0 * 0.45, 2.2) or 0
+    raw[1] = pos - vec3(fwd.y, -fwd.x, 0) * off   -- wird spaeter um 'off' nach rechts geschoben -> landet am Auto
+    rr[1] = r0
+  end
   for _, k in ipairs(best) do
     local np = V(m.nodes[k].pos)
-    if #raw > 0 or (np - pos):dot(dir) > -5 then raw[#raw + 1] = np; rr[#rr + 1] = m.nodes[k].radius or 3 end
+    local first = ROUTE and 0 or 1
+    local ahead = (np - pos):dot(dir) > (ROUTE and -5 or 3)
+    if #raw > first or ahead then raw[#raw + 1] = np; rr[#rr + 1] = m.nodes[k].radius or 3 end
   end
   if #raw < 2 then return false end
   path, rad, cum = {}, {}, {}
@@ -625,7 +635,7 @@ local function onUpdate(dtReal, dtSim)
     if lat > 25 then buildLoop(pos); idx, lat = closest(pos) end
   elseif cum[#cum] - cum[idx] < 170 or lat > 25 then
     if not planRoute() then
-      if mode == "fahrt" and (cum[#cum] - cum[idx] < 20 or lat > 25) then newAttempt("keine Route") end
+      if mode == "fahrt" and (cum[#cum] - cum[idx] < 20 or lat > 25) then newAttempt("keine Route") return end
       if cum[#cum] - cum[idx] < 20 or lat > 25 then return end
     end
     prevCum = nil; S.routes = (S.routes or 0)
