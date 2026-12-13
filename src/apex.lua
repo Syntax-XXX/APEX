@@ -18,8 +18,8 @@ local offT, stuckT, clock = 0, 0, 0
 local showOverlay = true
 local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
-            maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1500, restartOnCrash = true,
-            slowKmh = 10, slowTime = 10, maxGearWear = 0.30, varyStart = true, laneKeep = false, maxKmh = 999,
+            maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1000, restartOnCrash = true,
+            slowKmh = 10, slowTime = 10, maxTime = 240, maxGearWear = 0.30, varyStart = true, laneKeep = false, maxKmh = 999,
             learn = true, noiseSt = 0.04, noiseTh = 0.18, evalEvery = 3,
             assist = 0.5, steerSmooth = 0.3, ppGain = 1.3, yawDamp = 0.08, aLat = 8.0, aBrake = 7.0 }
 -- ---------- Lernprotokoll ----------
@@ -58,12 +58,16 @@ local function loadNet(name)
   local d = jsonReadFile("apex/" .. name .. ".json")
   if not d then return false end
   NET, spec, modelName = d, d.spec, name
+  BRAIN = nil
   return true
 end
 
+local ACT = {}            -- Aktivierungen je Schicht (fuers Gehirn-Fenster)
+local BRAIN = nil         -- ausgewaehlte Neuronen je Schicht
 local function forward(x)
   local h = {}
   for i = 1, #x do h[i] = (x[i] - NET.mu[i]) / NET.sd[i] end
+  ACT[0] = h
   local L = #NET.layers
   for li = 1, L do
     local W, b = NET.layers[li].W, NET.layers[li].b
@@ -75,8 +79,30 @@ local function forward(x)
       o[r] = s
     end
     h = o
+    ACT[li] = h
   end
   return h
+end
+
+-- wichtigste Neuronen je versteckter Schicht (nach Einfluss auf die naechste Schicht), fest pro Modell
+local function buildBrain(nShow)
+  BRAIN = {}
+  local L = #NET.layers
+  for li = 1, L - 1 do
+    local Wn = NET.layers[li + 1].W
+    local n = #NET.layers[li].W
+    local imp = {}
+    for j = 1, n do
+      local sum = 0
+      for r = 1, #Wn do sum = sum + math.abs(Wn[r][j]) end
+      imp[#imp + 1] = { j = j, v = sum }
+    end
+    table.sort(imp, function(a, b) return a.v > b.v end)
+    local sel = {}
+    for k = 1, math.min(nShow, #imp) do sel[k] = imp[k].j end
+    table.sort(sel)
+    BRAIN[li] = sel
+  end
 end
 
 -- ---------- Feste Strecke (Elias' Runde, aus build_route.py) ----------
@@ -306,6 +332,8 @@ local function drawOverlay()
       if A.best then im.TextColored(GREEN, string.format("Bester: #%d  %d m  %.0f s  max %d km/h", A.best.nr, A.best.strecke, A.best.zeit, A.best.vmax)) end
       im.Text(string.format("Schalten: Netz %d / Regel %d %s", S.netShifts or 0, S.ruleShifts or 0, O.shiftBy and ("(zuletzt " .. O.shiftBy .. ")") or ""))
       im.Text(string.format("Stuetzraeder (Spurhalter): %d %%", math.floor(P.assist * 100)))
+      if O.wrongLane then im.TextColored(RED, string.format("FALSCHE SPUR! (%.1f s)", O.wrongLaneT or 0)) end
+      if O.rev then im.TextColored(YELLOW, string.format("Blockiert -> setze zurueck (%d/2)", O.revN or 0)) end
       if O.lead then im.TextColored(YELLOW, string.format("Auto vor mir: %.0f m (naehert sich %.0f km/h)", O.lead.d, O.lead.c * 3.6)) end
       im.TextColored((O.v or 0) > (O.vlim or 999) and RED or GREEN, string.format("Kurven-Limit voraus: %.0f km/h%s", math.min(O.vlim or 0, 999), O.slide and "   RUTSCHT!" or ""))
       if (O.starting or 0) > 0 then im.TextColored(RED, "Motor wird gestartet ...") end
@@ -436,9 +464,104 @@ local function newAttempt(reason)
   O.wait = 0
   lapStart = 0
   SQ = nil
+  O.rev, O.revN, O.stuckOut, O.blockT, O.wrongLaneT = nil, 0, false, 0, 0
   prevCum = nil
   isEval = P.evalEvery > 0 and (A.n % P.evalEvery == 0)
 end
+
+-- ---------- Gehirn-Fenster ----------
+local showBrain = true
+local IN_LABELS = { "Tempo", "Rutschen", "Drehen", "Drehzahl", "Last", "Gang", "Str 10m", "Str 20m", "Str 40m", "Str 80m", "Str 150m", "Mitte", "Winkel", "Breite" }
+local OUT_LABELS = { "Lenkung", "Gas", "Bremse", "Kupplung", "Runter", "Halten", "Hoch" }
+local runMax = {}
+local function bcol(r, g, b, a) return im.GetColorU322(im.ImVec4(r, g, b, a)) end
+local function drawBrain()
+  if not showBrain or mode == "aus" or not NET or not ACT[1] then return end
+  if not BRAIN then buildBrain(12) end
+  local gearIdx = 6
+  for gi = 6, 13 do if (ACT[0][gi] or 0) > (ACT[0][gearIdx] or 0) then gearIdx = gi end end
+  local inIdx = { 1, 2, 3, 4, 5, gearIdx, 17, 21, 25, 31, 37, 38, 39, 40 }
+  local L = #NET.layers
+  -- Spalten: Eingaenge, versteckte Schichten (Auswahl), Ausgaenge
+  local cols = { inIdx }
+  for li = 1, L - 1 do cols[#cols + 1] = BRAIN[li] end
+  cols[#cols + 1] = { 1, 2, 3, 4, 5, 6, 7 }
+  local W, H = 720, 380
+  im.SetNextWindowBgAlpha(0.82)
+  im.SetNextWindowPos(im.ImVec2(20, 560), im.Cond_FirstUseEver)
+  if im.Begin("APEX Gehirn", nil, im.WindowFlags_AlwaysAutoResize + im.WindowFlags_NoFocusOnAppearing) then
+    local o = im.GetCursorScreenPos()
+    local dl = im.GetWindowDrawList()
+    im.Dummy(im.ImVec2(W, H))
+    local x0, x1 = o.x + 80, o.x + W - 90
+    local pos = {}
+    for c = 1, #cols do
+      pos[c] = {}
+      local n = #cols[c]
+      local x = x0 + (x1 - x0) * (c - 1) / (#cols - 1)
+      for k = 1, n do pos[c][k] = { x = x, y = o.y + 14 + (H - 28) * (k - 0.5) / n } end
+    end
+    -- Aktivierungswert je Knoten (0..1 normiert ueber laufendes Maximum)
+    local function val(c, k)
+      local li = c - 1
+      local a
+      if c == 1 then a = ACT[0][cols[1][k]] or 0
+      else a = ACT[li][cols[c][k]] or 0 end
+      if c == #cols then
+        if k == 1 then a = math.tanh(a) elseif k <= 4 then a = 1 / (1 + math.exp(-a)) end
+      end
+      local key = c * 1000 + k
+      runMax[key] = math.max((runMax[key] or 0.5) * 0.999, math.abs(a), 0.3)
+      return a / runMax[key]
+    end
+    -- Verbindungen
+    for c = 1, #cols - 1 do
+      local Wm = NET.layers[c].W
+      for k2 = 1, #cols[c + 1] do
+        local row = Wm[cols[c + 1][k2]]
+        for k1 = 1, #cols[c] do
+          local w = row[cols[c][k1]] or 0
+          local src = (c == 1) and (ACT[0][cols[1][k1]] or 0) or (ACT[c - 1][cols[c][k1]] or 0)
+          local flow = w * src
+          local a = math.min(1, math.abs(flow) * 1.5)
+          if a > 0.04 then
+            local cc = flow > 0 and bcol(0.2, 0.9, 1.0, a * 0.8) or bcol(1.0, 0.35, 0.2, a * 0.8)
+            im.ImDrawList_AddLine(dl, im.ImVec2(pos[c][k1].x, pos[c][k1].y), im.ImVec2(pos[c + 1][k2].x, pos[c + 1][k2].y), cc, 0.6 + a * 1.8)
+          end
+        end
+      end
+    end
+    -- Knoten
+    for c = 1, #cols do
+      for k = 1, #cols[c] do
+        local v = val(c, k)
+        local g = math.min(1, math.abs(v))
+        local p = im.ImVec2(pos[c][k].x, pos[c][k].y)
+        if g > 0.5 then im.ImDrawList_AddCircleFilled(dl, p, 9 + g * 5, bcol(0.3, 0.9, 1.0, (g - 0.5) * 0.5), 16) end  -- Gluehen
+        local cc = v >= 0 and bcol(0.15 + 0.85 * g, 0.6 + 0.4 * g, 1.0, 0.35 + 0.65 * g) or bcol(1.0, 0.35 + 0.3 * (1 - g), 0.2, 0.35 + 0.65 * g)
+        im.ImDrawList_AddCircleFilled(dl, p, 4 + g * 3, cc, 12)
+      end
+    end
+    -- Beschriftung
+    local white = bcol(1, 1, 1, 0.9)
+    for k = 1, #IN_LABELS do
+      im.ImDrawList_AddText1(dl, im.ImVec2(o.x, pos[1][k].y - 7), white, IN_LABELS[k])
+    end
+    local sh = O.sh or 0
+    for k = 1, 7 do
+      local txt = OUT_LABELS[k]
+      if k == 1 then txt = string.format("Lenkung %s", (O.st or 0) > 0.05 and "R" or ((O.st or 0) < -0.05 and "L" or "|")) end
+      if k == 2 then txt = string.format("Gas %d%%", math.floor((O.th or 0) * 100)) end
+      if k == 3 then txt = string.format("Bremse %d%%", math.floor((O.br or 0) * 100)) end
+      if k == 4 then txt = string.format("Kuppl %d%%", math.floor((O.cl or 0) * 100)) end
+      local hl = (k == 5 and sh < 0) or (k == 6 and sh == 0) or (k == 7 and sh > 0)
+      im.ImDrawList_AddText1(dl, im.ImVec2(pos[#cols][k].x + 14, pos[#cols][k].y - 7), hl and bcol(1, 0.9, 0.2, 1) or white, txt)
+    end
+    im.ImDrawList_AddText1(dl, im.ImVec2(pos[2][1].x - 30, o.y), bcol(0.7, 0.7, 0.7, 1), "Neuronen (je 12 wichtigste von 256/256/128)")
+  end
+  im.End()
+end
+function M.brain(on) showBrain = on ~= false return "Gehirn " .. tostring(showBrain) end
 
 -- ---------- Hauptschleife ----------
 local lastSt, lastUserGear = 0, nil
@@ -448,6 +571,8 @@ local function onUpdate(dtReal, dtSim)
   if not veh then return end
   veh:queueLuaCommand(VEH_QUERY)
   drawOverlay()
+  local okB, errB = pcall(drawBrain)
+  if not okB and not O.brainErr then O.brainErr = true; log("E", "apex", "Gehirn: " .. tostring(errB)) end
   local dt = dtSim or 0
   if #path < 2 then
     O.wait = (O.wait or 0) + dt
@@ -538,10 +663,22 @@ local function onUpdate(dtReal, dtSim)
     local tgt = lastSt + (st - lastSt) * a
     st = lastSt + clamp(tgt - lastSt, -P.steerRate * dt, P.steerRate * dt); lastSt = st
     local gear = E.gear or 0
+    -- Blockiert? (drueckt Gas ohne vorwaerts zu kommen, oder steht lange hinter einem Auto) -> zuruecksetzen
+    if not O.rev and not SQ and v < 0.8 then
+      local pushing = th > 0.3 and not O.lead
+      local behind = O.lead and O.lead.d < 9
+      if pushing or behind then O.blockT = (O.blockT or 0) + dt else O.blockT = 0 end
+      if (pushing and O.blockT > 3) or (behind and O.blockT > 6) then
+        O.revN = (O.revN or 0) + 1
+        O.blockT = 0
+        if O.revN >= 3 then O.stuckOut = true
+        else O.rev = { t = 0, startPos = pos }; S.reverses = (S.reverses or 0) + 1 end
+      end
+    elseif v >= 0.8 then O.blockT = 0 end
     -- Notfall-Anfahrhilfe: nur wenn APEX > 3 s steht. Schleifende Kupplung nach Drehzahl.
     if v < 1.0 then S.standT = (S.standT or 0) + dt else S.standT = 0 end
-    if v < 1.0 and gear <= 0 and clock - lastShift > 0.4 then shiftTo(1); lastShift = clock end
-    if (S.standT or 0) > 3 or (O.helping and v < P.launchSpeed) then
+    if not O.rev and v < 1.0 and gear <= 0 and clock - lastShift > 0.4 then shiftTo(1); lastShift = clock end
+    if not O.rev and ((S.standT or 0) > 3 or (O.helping and v < P.launchSpeed)) then
       O.launch, O.helping = true, true
       local rpm = E.rpm or 0
       th, br = 0.5, 0
@@ -551,7 +688,7 @@ local function onUpdate(dtReal, dtSim)
     else
       O.helping = false
     end
-    if O.launch then
+    if O.launch or O.rev then
       -- nichts weiter
     elseif sh ~= 0 and clock - lastShift > P.shiftCooldown then
       local target = clamp(gear + sh, 1, 6)
@@ -563,6 +700,19 @@ local function onUpdate(dtReal, dtSim)
     elseif (E.rpm or 0) > P.maxRpm * P.ruleShiftUp and gear >= 1 and gear < 6 and clock - lastShift > P.shiftCooldown then
       shiftTo(gear + 1); S.shifts = S.shifts + 1; S.ruleShifts = S.ruleShifts + 1; O.shiftBy = "Regel"
       lastShift = clock
+    end
+    -- Rueckwaerts-Manoever
+    if O.rev then
+      O.rev.t = O.rev.t + dt
+      if gear ~= -1 and not SQ then shiftTo(-1) end
+      local moved = (pos - O.rev.startPos):length()
+      st = clamp(-(O.pp or 0), -0.6, 0.6)          -- beim Zuruecksetzen gegenlenken -> danach besser ausgerichtet
+      if gear == -1 and not SQ then th, br = 0.35, 0 else th, br = 0, 0 end
+      if O.rev.t > 4.5 or moved > 6 then
+        O.rev = nil; th, br = 0, 0.6
+        shiftTo(1)
+      end
+      sh = 0
     end
     -- Motor abgewuergt -> neu starten
     if (E.rpm or 0) < 300 and clock > 0.5 then
@@ -629,7 +779,7 @@ local function onUpdate(dtReal, dtSim)
       end
     end
     -- Mindestgas bei niedrigem Tempo (ausser APEX will bremsen)
-    if v < 8.3 and br < 0.2 and not O.launch then th = math.max(th, 0.4) end
+    if v < 8.3 and br < 0.2 and not O.launch and not O.lead and (O.vlim or 999) > 15 then th = math.max(th, 0.4) end
     -- Runterschalten wenn Drehzahl zu tief
     if not SQ and not O.launch and gear > 1 and v > 3 and (E.rpm or 9999) < 1700 and clock - lastShift > P.shiftCooldown then
       shiftTo(gear - 1); S.shifts = S.shifts + 1; S.ruleShifts = S.ruleShifts + 1; O.shiftBy = "Regel"; lastShift = clock
@@ -658,7 +808,7 @@ local function onUpdate(dtReal, dtSim)
       prevCum = c
     end
     -- Protokoll 10 Hz: features + ausgefuehrte Aktion
-    if P.learn and LOG then
+    if P.learn and LOG and not O.rev then
       logAcc = logAcc + dt
       if logAcc >= 0.1 then
         logAcc = 0
@@ -695,26 +845,40 @@ local function onUpdate(dtReal, dtSim)
   local crashed = S.lastDmg and dmg - S.lastDmg > P.crashDamage
   if crashed then S.crashes = (S.crashes or 0) + 1 end
   S.lastDmg = dmg
-  if v * 3.6 < P.slowKmh then slowT = slowT + dt else slowT = 0 end
-  O.slowT = slowT
-  local gearDead = clock > 1.5 and (E.gbBroken or (E.wear or 0) > P.maxGearWear)
-  if mode == "fahrt" and P.restartOnCrash and (crashed or gearDead or offT > 1.5 or stuckT > 8 or slowT > P.slowTime) then
-    local why = crashed and "Crash" or (gearDead and string.format("Getriebe kaputt (Gang %d %.0f%%)", E.wearGear or 0, (E.wear or 0) * 100)
-      or (offT > 1.5 and "Abflug" or (slowT > P.slowTime and "zu langsam" or "festgesteckt")))
-    S.gearKills = (S.gearKills or 0) + (gearDead and 1 or 0)
-    slowT = 0
-    newAttempt(why)
-    O.lastReason = why
-    return
-  end
-  if mode == "fahrt" then
+  if mode == "fahrt" and P.restartOnCrash then
+    -- Neustart-Regeln (West Coast / Strasse)
     local offLim = P.laneKeep and math.max(4, (rad[idx] or 4) + 1.5) or 10
     if lat > offLim then offT = offT + dt else offT = 0 end
-    if v < 1 and th > 0.3 then stuckT = stuckT + dt else stuckT = 0 end
-    if offT > 1.5 or stuckT > 6 then
-      local i = clamp(idx + 5, 1, #path - 3)
-      spawn.safeTeleport(veh, path[i] + vec3(0, 0, 0.3), quatFromDir((path[i + 3] - path[i]):normalized(), vec3(0, 0, 1)))
-      S.offs = (S.offs or 0) + 1; offT, stuckT = 0, 0
+    local legitSlow = O.lead ~= nil or (O.vlim or 999) < 20 or O.launch or SQ ~= nil or O.rev ~= nil
+    -- falsche Spur: deutlich links der eigenen (rechten) Spur
+    local r0 = rad[idx] or 0
+    local laneOff = (P.laneKeep and r0 >= 3.5) and math.min(r0 * 0.45, 2.2) or 0
+    O.wrongLane = laneOff > 0 and latE < -(laneOff + 0.8) and v > 2
+    if O.wrongLane then O.wrongLaneT = (O.wrongLaneT or 0) + dt else O.wrongLaneT = 0 end
+    if v * 3.6 < P.slowKmh and not legitSlow then slowT = slowT + dt else slowT = 0 end
+    O.slowT = slowT
+    local hd = math.abs(f[39] or 0)                  -- Winkel Auto <-> Strasse
+    if hd > 1.75 and v > 2 then O.wrongT = (O.wrongT or 0) + dt else O.wrongT = 0 end
+    local up = veh:getDirectionVectorUp()
+    if up and up.z < 0.25 then O.flipT = (O.flipT or 0) + dt else O.flipT = 0 end
+    local gearDead = clock > 1.5 and (E.gbBroken or (E.wear or 0) > P.maxGearWear)
+    local why
+    if crashed then why = "Crash"
+    elseif gearDead then why = string.format("Getriebe kaputt (Gang %d %.0f%%)", E.wearGear or 0, (E.wear or 0) * 100)
+    elseif O.flipT > 1.0 then why = "Ueberschlag"
+    elseif offT > 1.0 then why = P.laneKeep and "von der Strasse" or "Abflug"
+    elseif O.wrongT > 2.0 then why = "falsche Richtung"
+    elseif O.wrongLaneT > 3.0 then why = "falsche Spur"
+    elseif O.stuckOut then why = "festgesteckt"
+    elseif slowT > P.slowTime then why = "zu langsam"
+    elseif clock > P.maxTime then why = "Zeitlimit" end
+    if why then
+      S.gearKills = (S.gearKills or 0) + (gearDead and 1 or 0)
+      slowT, offT, O.wrongT, O.flipT, O.wrongLaneT = 0, 0, 0, 0, 0
+      O.rev, O.revN, O.stuckOut, O.blockT = nil, 0, false, 0
+      newAttempt(why)
+      O.lastReason = why
+      return
     end
   end
 end

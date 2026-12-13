@@ -57,11 +57,12 @@ def build_replay(mu, sd):
         lat = np.abs(r[:, 8 + 37] * 5)
         dst = np.abs(np.diff(r[:, 3], prepend=r[0, 3]))
         rew = rew - 0.08 * np.maximum(lat - 1.0, 0) - 1.5 * dst
+        rew = rew - 0.4 * (r[:, 8 + 37] * 5 < -3.0)   # Gegenfahrbahn kostet
         pen = next((v for k, v in S.PENALTY.items() if e["reason"].startswith(k)), 0)
         rew[-1] -= pen
         if e["reason"].startswith("Runde"):
             rew[-1] += 100
-        done = np.zeros(len(r)); done[-1] = 0 if e["reason"].startswith("keine Route") else 1
+        done = np.zeros(len(r)); done[-1] = 0 if e["reason"].startswith(("keine Route", "Zeitlimit")) else 1   # Zeitlimit = kein echtes Ende
         f = r[:, 8:]
         X.append(f); X2.append(np.vstack([f[1:], f[-1:]])); A.append(r[:, 3:7]); R.append(rew); D.append(done); SH.append(r[:, 7])
     if not X:

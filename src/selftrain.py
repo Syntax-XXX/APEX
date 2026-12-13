@@ -22,7 +22,7 @@ dev = torch.device("cuda:1" if torch.cuda.device_count() > 1 else ("cuda" if tor
 # ---- Grenzen / Hyperparameter ----
 INTERVAL = float(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1][0].isdigit() else 20
 GAMMA = 0.97            # pro 0,1 s  -> Horizont ~3 s
-PENALTY = {"Crash": 60, "Abflug": 60, "Getriebe": 60, "festgesteckt": 30, "zu langsam": 30}
+PENALTY = {"Crash": 60, "Abflug": 60, "von der Strasse": 60, "Ueberschlag": 60, "Getriebe": 60, "falsche Richtung": 40, "falsche Spur": 40, "festgesteckt": 30, "zu langsam": 30, "Zeitlimit": 0}
 BETA = 1.0              # Temperatur der Gewichtung (in Std-Abweichungen)
 W_MAX = 20.0            # max. Gewicht pro Sample
 MAX_SELF = 300_000      # nur die neuesten eigenen Samples (Speicher/Tempo)
@@ -97,6 +97,7 @@ def returns(e):
     lat = np.abs(r[:, 8 + 37] * 5)                     # m neben der Ideallinie
     dst = np.abs(np.diff(r[:, 3], prepend=r[0, 3]))    # Lenkwechsel pro 0,1 s
     rew = rew - 0.08 * np.maximum(lat - 1.0, 0) - 1.5 * dst
+    rew = rew - 0.4 * (r[:, 8 + 37] * 5 < -3.0)   # Gegenfahrbahn kostet
     pen = next((v for k, v in PENALTY.items() if e["reason"].startswith(k)), 0)
     rew[-1] -= pen
     if e["reason"].startswith("Runde"):

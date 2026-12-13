@@ -571,3 +571,18 @@
 21:51:30 Versuch #10 | 8 km/h G0 | Strecke 0 m | Bester #3 263 m | Schalten Netz/Regel 0/0 | FPS 43
 21:52:00 Versuch #11 | 21 km/h G2 | Strecke 253 m | Bester #3 263 m | Schalten Netz/Regel 0/3 | FPS 69
 21:52:31 Versuch #1 | 76 km/h G2 | Strecke 75 m | Bester #- - m | Schalten Netz/Regel 0/1 | FPS 80
+21:53:01 Versuch #1 | 29 km/h G2 | Strecke 110 m | Bester #- - m | Schalten Netz/Regel 0/1 | FPS 93
+21:53:31 Versuch #3 | 60 km/h G2 | Strecke 148 m | Bester #1 119 m | Schalten Netz/Regel 0/1 | FPS 65
+21:54:01 Versuch #4 | 14 km/h G1 | Strecke 77 m | Bester #3 207 m | Schalten Netz/Regel 0/0 | FPS 84
+21:54:32 Versuch #5 | 0 km/h G1 | Strecke 78 m | Bester #1 0 m | Schalten Netz/Regel 0/3 | FPS 25
+21:55:02 Versuch #5 | 0 km/h G1 | Strecke 78 m | Bester #1 0 m | Schalten Netz/Regel 0/3 | FPS 47
+21:55:02 PROBLEM: Versuch #5 kommt seit 30s nicht vorwaerts (78 m)
+21:55:32 Versuch #5 | 0 km/h G1 | Strecke 78 m | Bester #1 0 m | Schalten Netz/Regel 0/3 | FPS 49
+21:55:34 AUTO-NEUSTART von APEX: APEX fahrt (apex_v291), Route 3013 m
+21:56:04 Versuch #1 | 0 km/h G1 | Strecke 100 m | Bester #- - m | Schalten Netz/Regel 0/3 | FPS 56
+21:56:04 OK wieder: steht
+21:56:34 Versuch #4 | 61 km/h G2 | Strecke 164 m | Bester #1 0 m | Schalten Netz/Regel 0/1 | FPS 52
+21:57:04 Versuch #4 | 32 km/h G1 | Strecke 466 m | Bester #1 0 m | Schalten Netz/Regel 0/2 | FPS 83
+21:57:35 Versuch #7 | 3 km/h G0 | Strecke 0 m | Bester #4 469 m | Schalten Netz/Regel 0/0 | FPS 24
+21:58:05 Versuch #2 | 0 km/h G0 | Strecke 0 m | Bester #1 0 m | Schalten Netz/Regel 0/0 | FPS 38
+21:58:35 Versuch #4 | 88 km/h G2 | Strecke 324 m | Bester #1 0 m | Schalten Netz/Regel 0/3 | FPS 82
