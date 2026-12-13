@@ -27,9 +27,9 @@ BETA = 1.0              # Temperatur der Gewichtung (in Std-Abweichungen)
 W_MAX = 20.0            # max. Gewicht pro Sample
 MAX_SELF = 300_000      # nur die neuesten eigenen Samples (Speicher/Tempo)
 HUMAN_SHARE = 0.3       # Anteil Elias-Daten am Gesamtgewicht (Anker gegen Verlernen)
-MIN_SELF = 1500         # erst trainieren, wenn genug eigene Fahrt da ist
-MIN_EVAL = 2            # Bewertungsversuche pro Modell vor Urteil
-EPOCHS = 12
+MIN_SELF = 300          # erst trainieren, wenn genug eigene Fahrt da ist
+MIN_EVAL = 1            # Bewertungsversuche pro Modell vor Urteil
+EPOCHS = 4               # pro Versuch kurz nachlernen (dynamisch)
 NF = 40
 
 def log(m):
@@ -117,7 +117,7 @@ def train_round(st, eps):
     Fs, A_s, Gs = np.concatenate(Fs)[-MAX_SELF:], np.concatenate(A_s)[-MAX_SELF:], np.concatenate(Gs)[-MAX_SELF:]
     if len(Fs) < MIN_SELF:
         log(f"erst {len(Fs)} eigene Samples (< {MIN_SELF}) - warte"); return None
-    ck = torch.load(ROOT / "models" / f"{st['champion']}.pt", weights_only=False)
+    ck = torch.load(ROOT / "models" / f"{st.get('base') or st['champion']}.pt", weights_only=False)
     mu, sd, H = ck["mu"], ck["sd"], ck["H"]
     norm = lambda x: torch.tensor((x - mu) / sd, dtype=torch.float32, device=dev)
     Xs, Gt = norm(Fs), torch.tensor(Gs, device=dev)
@@ -156,6 +156,50 @@ def train_round(st, eps):
     log(f"trainiert {name}: {len(Fs)} eigene + {len(Xh)} Elias-Samples, {len(self_eps)} Versuche, {good:.0%} klar gute Momente")
     return name
 
+def dyn_cycle(n_done):
+    """nach jedem Versuch: bewerten, ggf. zurueck zum Champion, nachlernen, live schalten"""
+    st = load_state()
+    eps = read_runs()
+    last = eps[-1] if eps else None
+    if last:
+        log(f"Versuch fertig: {last['model']} {'BEWERTUNG' if last['eval'] else 'Lernen'} | {last['prog']:.0f} m in {last['time']:.0f} s | {last['reason']}")
+    if last and last["eval"]:
+        sc = last["prog"] + 0.5 * last["prog"] / max(last["time"], 1) * 3.6
+        cs = st["champion_score"]
+        if cs is None or sc >= cs:
+            if last["model"] != st["champion"]:
+                log(f"NEUER CHAMPION {last['model']}: Score {sc:.0f} (vorher {cs})")
+                st["history"].append({"zeit": time.time(), "champion": last["model"], "score": sc})
+            st["champion"], st["champion_score"] = last["model"], sc
+        elif sc < 0.6 * cs:
+            log(f"{last['model']} deutlich schlechter ({sc:.0f} < {cs:.0f}) - lerne wieder ab Champion {st['champion']}")
+            st["base"] = st["champion"]
+    name = train_round(st, eps)
+    if name:
+        st["base"] = name
+        set_current(name)
+        log(f"{name} ist live - faehrt ab naechstem Versuch")
+    save_state(st)
+    prune(st)
+
+def prune(st, keep_last=5):
+    """Speicher-Limit: nur Champion, aktuelle Basis, apex_v1 und die letzten 5 Modelle behalten"""
+    keep = {st["champion"], st.get("base"), "apex_v1"}
+    vers = sorted(int(f.stem.split("_v")[1]) for f in (ROOT / "models").glob("apex_v*.pt"))
+    keep |= {f"apex_v{v}" for v in vers[-keep_last:]}
+    for v in vers:
+        n = f"apex_v{v}"
+        if n not in keep:
+            for f in [ROOT / "models" / f"{n}.pt", ROOT / "models" / f"{n}.json", GAME / f"{n}.json"]:
+                f.unlink(missing_ok=True)
+
+def count_ends():
+    n = 0
+    for fn in glob.glob(str(GAME / "runs" / "run_*.csv")):
+        with open(fn) as f:
+            n += sum(1 for l in f if l.startswith("END,"))
+    return n
+
 def cycle():
     st = load_state()
     eps = read_runs()
@@ -186,6 +230,18 @@ def cycle():
     save_state(st)
 
 if __name__ == "__main__":
+    if "--interval" not in sys.argv:
+        log(f"APEX-Selbsttraining DYNAMISCH gestartet (nach jedem Versuch), Geraet {dev}")
+        seen = count_ends()
+        while True:
+            try:
+                n = count_ends()
+                if n > seen:
+                    seen = n
+                    dyn_cycle(n)
+            except Exception as ex:
+                log(f"FEHLER: {ex!r}")
+            time.sleep(2)
     log(f"APEX-Selbsttraining gestartet, alle {INTERVAL:g} min, Geraet {dev}")
     while True:
         try:

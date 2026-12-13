@@ -1,7 +1,8 @@
 {
  "champion": "apex_v1",
- "champion_score": null,
+ "champion_score": 943.0837997054492,
  "candidate": null,
- "version": 1,
- "history": []
+ "version": 5,
+ "history": [],
+ "base": "apex_v5"
 }
