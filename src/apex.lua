@@ -19,7 +19,18 @@ local showOverlay = true
 local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
             maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1500, restartOnCrash = true,
-            slowKmh = 10, slowTime = 10, maxGearWear = 0.30 }
+            slowKmh = 10, slowTime = 10, maxGearWear = 0.30,
+            learn = true, noiseSt = 0.06, noiseTh = 0.18, evalEvery = 3 }
+-- ---------- Lernprotokoll ----------
+local LOG, logAcc, NZ = nil, 0, { st = 0, th = 0, t = 9 }
+local prevCum, isEval = nil, false
+local function gauss() return math.sqrt(-2 * math.log(math.random() + 1e-9)) * math.cos(2 * math.pi * math.random()) end
+local function logOpen()
+  if LOG then LOG:close() end
+  if FS and FS.directoryCreate then FS:directoryCreate("apex/runs") end
+  LOG = io.open("apex/runs/run_" .. os.date("%Y%m%d_%H%M%S") .. ".csv", "w")
+end
+local function logLine(t) if LOG then LOG:write(t, "\n") end end
 local slowT = 0
 local startPose = nil          -- {pos, rot} beim Start -> Neustartpunkt
 local A = { n = 0, list = {}, best = nil }  -- Versuche
@@ -185,7 +196,12 @@ local function send(st, th, br, cl)
     st, th, br, cl or 0))
 end
 
+local SQ = nil  -- laufender Schaltvorgang {target, t}
 local function shiftTo(g)
+  if SQ then return end
+  SQ = { target = g, t = 0, done = false }
+end
+local function rawShift(g)
   veh:queueLuaCommand(string.format("controller.mainController.shiftToGearIndex(%d)", g))
 end
 
@@ -247,7 +263,9 @@ local function drawOverlay()
     end
     im.Separator()
     if mode == "fahrt" then
-      im.TextColored(YELLOW, string.format("VERSUCH #%d", A.n))
+      im.TextColored(YELLOW, string.format("VERSUCH #%d  %s", A.n, isEval and "[BEWERTUNG - ohne Zufall]" or (P.learn and "[Lernen + Erkunden]" or "")))
+      im.Text(string.format("Fortschritt %.0f m", S.prog or 0))
+      if O.newModel then im.TextColored(GREEN, "Neues Modell geladen: " .. O.newModel) end
       if O.lastReason then im.SameLine(); im.TextColored(RED, "  (letzter: " .. O.lastReason .. ")") end
       if ROUTE then
         im.Text(string.format("Runde laeuft %.1f s   Runden %d", clock - lapStart, S.laps or 0))
@@ -277,7 +295,19 @@ local function attemptSummary(reason)
            netzSchalt = S.netShifts or 0, regelSchalt = S.ruleShifts or 0 }
 end
 
+local function checkNewModel()
+  local fh = io.open("apex/current.txt", "r")
+  if not fh then return end
+  local name = (fh:read("*l") or ""):gsub("%s", ""); fh:close()
+  if name ~= "" and name ~= modelName and loadNet(name) then O.newModel = name; logOpen() end
+end
+
 local function newAttempt(reason)
+  if P.learn then
+    logLine(string.format("END,%d,%s,%.2f,%.1f,%s,%d", A.n, modelName, S.t or 0, S.prog or 0, reason or "", isEval and 1 or 0))
+    if LOG then LOG:flush() end
+    checkNewModel()
+  end
   if A.n > 0 then
     local r = attemptSummary(reason)
     A.list[#A.list + 1] = r
@@ -296,6 +326,9 @@ local function newAttempt(reason)
   path, rad, cum, idx = {}, {}, {}, 1   -- Route erst nach dem Teleport neu planen
   O.wait = 0
   lapStart = 0
+  SQ = nil
+  prevCum = nil
+  isEval = P.evalEvery > 0 and (A.n % P.evalEvery == 0)
 end
 
 -- ---------- Hauptschleife ----------
@@ -378,6 +411,9 @@ local function onUpdate(dtReal, dtSim)
       -- nichts weiter
     elseif sh ~= 0 and clock - lastShift > P.shiftCooldown then
       local target = clamp(gear + sh, 1, 6)
+      local rpm = E.rpm or 0
+      if sh < 0 and rpm > P.maxRpm * 0.62 then target = gear; S.blocked = (S.blocked or 0) + 1 end -- wuerde ueberdrehen
+      if sh > 0 and rpm < 3000 then target = gear; S.blocked = (S.blocked or 0) + 1 end           -- zu frueh
       if target ~= gear then shiftTo(target); S.shifts = S.shifts + 1; S.netShifts = S.netShifts + 1; O.shiftBy = "Netz" end
       lastShift = clock
     elseif (E.rpm or 0) > P.maxRpm * P.ruleShiftUp and gear >= 1 and gear < 6 and clock - lastShift > P.shiftCooldown then
@@ -394,7 +430,54 @@ local function onUpdate(dtReal, dtSim)
       if O.starting and O.starting > 0 then veh:queueLuaCommand("controller.mainController.setStarter(false)") end
       O.starting = 0
     end
+    -- Erkundung (nicht in Bewertungsversuchen)
+    if P.learn and not isEval then
+      NZ.t = NZ.t + dt
+      if NZ.t > 0.4 then NZ.t = 0; NZ.st = gauss() * P.noiseSt; NZ.th = gauss() * P.noiseTh end
+      st = clamp(st + NZ.st, -1, 1); th = clamp(th + NZ.th, 0, 1)
+    end
+    -- Mindestgas bei niedrigem Tempo (ausser APEX will bremsen)
+    if v < 8.3 and br < 0.2 and not O.launch then th = math.max(th, 0.4) end
+    -- Runterschalten wenn Drehzahl zu tief
+    if not SQ and not O.launch and gear > 1 and v > 3 and (E.rpm or 9999) < 1700 and clock - lastShift > P.shiftCooldown then
+      shiftTo(gear - 1); S.shifts = S.shifts + 1; S.ruleShifts = S.ruleShifts + 1; O.shiftBy = "Regel"; lastShift = clock
+    end
+    -- Schaltsperren
+    -- (im Sequenzer unten): Kupplung rein -> Gang -> Kupplung raus
+    if SQ then
+      SQ.t = SQ.t + dt
+      th = 0
+      if SQ.t < 0.12 then cl = 1
+      elseif not SQ.done then rawShift(SQ.target); SQ.done = true; cl = 1
+      elseif SQ.t < 0.25 then cl = 1
+      elseif SQ.t < 0.45 then cl = math.max(cl, 1 - (SQ.t - 0.25) / 0.2)
+      else SQ = nil end
+      O.shifting = SQ ~= nil
+    end
     send(st, th, br, cl)
+    -- Fortschritt entlang der Runde
+    if ROUTE then
+      local c = cum[idx]
+      if prevCum then
+        local dlt = c - prevCum
+        if dlt < -ROUTE.length / 2 then dlt = dlt + ROUTE.length end
+        if dlt > -5 and dlt < 30 then S.prog = (S.prog or 0) + dlt end
+      end
+      prevCum = c
+    end
+    -- Protokoll 10 Hz: features + ausgefuehrte Aktion
+    if P.learn and LOG then
+      logAcc = logAcc + dt
+      if logAcc >= 0.1 then
+        logAcc = 0
+        local shc = 1
+        if SQ and SQ.t < dt * 1.5 then shc = SQ.target > gear and 2 or 0 end
+        local fs = {}
+        for i = 1, #f do fs[i] = string.format("%.4f", f[i]) end
+        logLine(string.format("S,%d,%s,%.2f,%.1f,%.2f,%d,%.3f,%.3f,%.3f,%.3f,%d,", A.n, modelName, clock, S.prog or 0, v,
+          isEval and 1 or 0, st, th, br, cl, shc) .. table.concat(fs, ","))
+      end
+    end
   else -- Schatten: vergleichen
     local ug = E.gear
     local userSh = 0
@@ -464,6 +547,7 @@ local function begin(newMode, opts)
   lapStart = 0
   A = { n = 1, list = {}, best = nil }
   S.netShifts, S.ruleShifts = 0, 0
+  if newMode == "fahrt" and P.learn then logOpen() end
   if #path == 0 and ROUTE then mode = newMode return "APEX " .. newMode .. " (" .. modelName .. ") auf Elias-Runde " .. math.floor(ROUTE.length) .. " m" end
   if not planRoute() then return "keine Route" end
   mode = newMode
