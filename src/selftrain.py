@@ -95,6 +95,10 @@ def returns(e):
     rew = np.diff(prog, append=prog[-1])
     pen = next((v for k, v in PENALTY.items() if e["reason"].startswith(k)), 0)
     rew[-1] -= pen
+    if e["reason"].startswith("Runde"):
+        # Bonus fuer geschaffte Runde, mehr je schneller (Elias: 84 s)
+        lt = float(e["reason"].split()[1])
+        rew[-1] += 100 + max(0.0, 200 - lt)
     G = np.zeros_like(rew); acc = 0.0
     for i in range(len(rew) - 1, -1, -1):
         acc = rew[i] + GAMMA * acc; G[i] = acc

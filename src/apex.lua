@@ -378,6 +378,11 @@ local function onUpdate(dtReal, dtSim)
         A.bestLap = (not A.bestLap or lt < A.bestLap) and lt or A.bestLap
         A.laps = A.laps or {}
         A.laps[#A.laps + 1] = { versuch = A.n, zeit = math.floor(lt * 10) / 10 }
+        if mode == "fahrt" then
+          O.lastReason = string.format("RUNDE GESCHAFFT (%.1f s)", lt)
+          newAttempt(string.format("Runde %.1f", lt))
+          return
+        end
       end
       lapStart = clock
       idx = idx - N
