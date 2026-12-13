@@ -592,3 +592,24 @@
 22:00:36 Versuch #1 | 61 km/h G0 | Strecke 712 m | Bester #- - m | Schalten Netz/Regel 1/2 | FPS 64
 22:01:07 Versuch #1 | 55 km/h G2 | Strecke 1254 m | Bester #- - m | Schalten Netz/Regel 1/3 | FPS 42
 22:01:37 Versuch #1 | 28 km/h G2 | Strecke 1702 m | Bester #- - m | Schalten Netz/Regel 2/4 | FPS 44
+22:02:07 Versuch #1 | 54 km/h G2 | Strecke 2108 m | Bester #- - m | Schalten Netz/Regel 2/6 | FPS 61
+22:02:38 Versuch #3 | 35 km/h G1 | Strecke 23 m | Bester #1 2364 m | Schalten Netz/Regel 0/0 | FPS 72
+22:03:08 Versuch #3 | 59 km/h G2 | Strecke 348 m | Bester #1 2364 m | Schalten Netz/Regel 0/3 | FPS 45
+22:03:38 Versuch #3 | 48 km/h G1 | Strecke 637 m | Bester #1 2364 m | Schalten Netz/Regel 0/4 | FPS 54
+22:04:08 Versuch #3 | 23 km/h G1 | Strecke 996 m | Bester #1 2364 m | Schalten Netz/Regel 0/8 | FPS 73
+22:04:39 Versuch #3 | 89 km/h G2 | Strecke 1383 m | Bester #1 2364 m | Schalten Netz/Regel 0/11 | FPS 76
+22:05:09 Versuch #3 | 35 km/h G2 | Strecke 1742 m | Bester #1 2364 m | Schalten Netz/Regel 0/13 | FPS 71
+22:05:39 Versuch #3 | 51 km/h G2 | Strecke 2061 m | Bester #1 2364 m | Schalten Netz/Regel 0/15 | FPS 57
+22:06:09 Versuch #3 | 50 km/h G2 | Strecke 2508 m | Bester #1 2364 m | Schalten Netz/Regel 0/15 | FPS 69
+22:06:40 Versuch #4 | 50 km/h G2 | Strecke 139 m | Bester #3 2651 m | Schalten Netz/Regel 0/1 | FPS 67
+22:07:10 Versuch #4 | 0 km/h G1 | Strecke 155 m | Bester #3 2651 m | Schalten Netz/Regel 0/2 | FPS 54
+22:07:40 Versuch #4 | 7 km/h G1 | Strecke 178 m | Bester #3 2651 m | Schalten Netz/Regel 0/2 | FPS 51
+22:08:11 Versuch #4 | 0 km/h G1 | Strecke 232 m | Bester #3 2651 m | Schalten Netz/Regel 0/2 | FPS 79
+22:08:41 Versuch #4 | 0 km/h G1 | Strecke 232 m | Bester #3 2651 m | Schalten Netz/Regel 0/2 | FPS 69
+22:08:41 PROBLEM: Versuch #4 kommt seit 30s nicht vorwaerts (232 m)
+22:09:11 Versuch #4 | 0 km/h G1 | Strecke 232 m | Bester #3 2651 m | Schalten Netz/Regel 0/2 | FPS 33
+22:09:12 AUTO-NEUSTART von APEX: APEX fahrt (apex_v287), Route 4129 m
+22:09:43 Versuch #1 | 0 km/h G1 | Strecke 0 m | Bester #- - m | Schalten Netz/Regel 0/0 | FPS 49
+22:09:43 OK wieder: steht
+22:10:13 Versuch #1 | 32 km/h G1 | Strecke 6 m | Bester #- - m | Schalten Netz/Regel 0/0 | FPS 72
+22:10:43 Versuch #1 | 61 km/h G2 | Strecke 58 m | Bester #- - m | Schalten Netz/Regel 0/1 | FPS 72

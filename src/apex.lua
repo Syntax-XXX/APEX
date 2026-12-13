@@ -467,6 +467,8 @@ local function newAttempt(reason)
     veh:queueLuaCommand("obj:requestReset(RESET_PHYSICS)")
     spawn.safeTeleport(veh, startPose.pos, startPose.rot)
     veh:queueLuaCommand("controller.mainController.setGearboxMode('realistic') controller.mainController.shiftToGearIndex(0)")
+    -- Batterie + Tank voll (Reset laedt die Starterbatterie nicht -> nach Stunden springt der Motor nicht mehr an)
+    veh:queueLuaCommand("for _, n in ipairs({'starterBattery','mainTank'}) do local s = energyStorage.getStorage(n) if s and s.setRemainingRatio then s:setRemainingRatio(1) end end")
   end
   S.lastDmg = nil
   offT, stuckT = 0, 0
@@ -474,7 +476,7 @@ local function newAttempt(reason)
   O.wait = 0
   lapStart = 0
   SQ = nil
-  O.rev, O.revN, O.stuckOut, O.blockT, O.wrongLaneT = nil, 0, false, 0, 0
+  O.rev, O.revN, O.stuckOut, O.blockT, O.wrongLaneT, O.engineDead, O.crankN = nil, 0, false, 0, 0, false, 0
   prevCum = nil
   isEval = P.evalEvery > 0 and (A.n % P.evalEvery == 0)
 end
@@ -724,8 +726,13 @@ local function onUpdate(dtReal, dtSim)
       end
       sh = 0
     end
-    -- Motor abgewuergt -> neu starten
+    -- Motor abgewuergt -> neu starten (Batterie vorher voll, nach 3 Fehlversuchen Neustart)
     if (E.rpm or 0) < 300 and clock > 0.5 then
+      if (O.starting or 0) == 0 then
+        O.crankN = (O.crankN or 0) + 1
+        veh:queueLuaCommand("local s = energyStorage.getStorage('starterBattery') if s and s.setRemainingRatio then s:setRemainingRatio(1) end")
+        if O.crankN > 3 then O.engineDead = true end
+      end
       O.starting = (O.starting or 0) + dt
       if O.starting < 1.2 then veh:queueLuaCommand("controller.mainController.setStarter(true)")
       else veh:queueLuaCommand("controller.mainController.setStarter(false)") O.starting = 0 end
@@ -733,6 +740,7 @@ local function onUpdate(dtReal, dtSim)
     else
       if O.starting and O.starting > 0 then veh:queueLuaCommand("controller.mainController.setStarter(false)") end
       O.starting = 0
+      if (E.rpm or 0) > 600 then O.crankN = 0 end
     end
     -- Erkundung (nicht in Bewertungsversuchen)
     if P.learn and not isEval then
@@ -880,12 +888,13 @@ local function onUpdate(dtReal, dtSim)
     elseif O.wrongT > 2.0 then why = "falsche Richtung"
     elseif O.wrongLaneT > 3.0 then why = "falsche Spur"
     elseif O.stuckOut then why = "festgesteckt"
+    elseif O.engineDead then why = "Motor springt nicht an"
     elseif slowT > P.slowTime then why = "zu langsam"
     elseif clock > P.maxTime then why = "Zeitlimit" end
     if why then
       S.gearKills = (S.gearKills or 0) + (gearDead and 1 or 0)
       slowT, offT, O.wrongT, O.flipT, O.wrongLaneT = 0, 0, 0, 0, 0
-      O.rev, O.revN, O.stuckOut, O.blockT = nil, 0, false, 0
+      O.rev, O.revN, O.stuckOut, O.blockT, O.engineDead, O.crankN = nil, 0, false, 0, false, 0
       newAttempt(why)
       O.lastReason = why
       return
