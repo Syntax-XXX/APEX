@@ -134,6 +134,22 @@ local function buildLoop(pos)
 end
 
 -- ---------- Route (Mittellinie, ohne Spurversatz – wie Training) ----------
+-- Route mit Wende-Knick (spitzes Y, Sackgasse, Hin-und-zurueck) erkennen: Richtungswechsel > 140 Grad
+local function sharpTurn(m, p)
+  local pts = {}
+  for _, k in ipairs(p) do
+    local np = m.nodes[k] and m.nodes[k].pos
+    if np and (#pts == 0 or (np - pts[#pts]):length() > 3) then pts[#pts + 1] = np end
+  end
+  for i = 2, #pts - 1 do
+    local d1 = vec3(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y, 0):normalized()
+    local d2 = vec3(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y, 0):normalized()
+    if d1:dot(d2) < -0.77 then return true end   -- > 140 Grad = Wende (spitzes Y, hin und zurueck)
+  end
+  return false
+end
+M._sharpTurn = sharpTurn
+
 local function planRoute()
   if ROUTE then return buildLoop(V(veh:getPosition())) end
   local m = map.getMap()
@@ -150,7 +166,7 @@ local function planRoute()
   local fwd = vec3(dir.x, dir.y, 0):normalized()
   for _ = 1, 30 do
     local p = map.getPath(start, keys[math.random(#keys)], 0.7)
-    if p and #p > 5 then
+    if p and #p > 5 and not sharpTurn(m, p) then
       fallback = fallback or p
       -- nur Routen, die nach vorne losgehen (max. 50 Grad Abweichung in den ersten ~20 m)
       local a0 = m.nodes[p[1]].pos
@@ -160,8 +176,13 @@ local function planRoute()
       if d1:dot(fwd) > 0.64 then best = p break end
     end
   end
-  -- unterwegs (in Fahrt) lieber irgendeine Route als gar keine
-  if not best and veh and V(veh:getVelocity()):length() > 3 then best = fallback end
+  -- unterwegs (in Fahrt) lieber irgendeine Route als gar keine (notfalls auch mit Wende)
+  if not best and veh and V(veh:getVelocity()):length() > 3 then
+    best = fallback
+    if not best then
+      for _ = 1, 10 do local p = map.getPath(start, keys[math.random(#keys)], 0.7) if p and #p > 5 then best = p break end end
+    end
+  end
   if not best then return false end
   local raw, rr = {}, {}
   if not ROUTE then
