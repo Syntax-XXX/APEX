@@ -387,7 +387,14 @@ local function onUpdate(dtReal, dtSim)
   local dt = dtSim or 0
   if #path < 2 then
     O.wait = (O.wait or 0) + dt
-    if O.wait > 0.8 then O.wait = 0; planRoute() end
+    if O.wait > 0.8 then
+      O.wait = 0
+      if planRoute() then O.planFails = 0
+      else
+        O.planFails = (O.planFails or 0) + 1
+        if O.planFails >= 3 and mode == "fahrt" then O.planFails = 0; newAttempt("keine Route") end
+      end
+    end
     if mode == "fahrt" then send(0, 0, 1, 1) end
     return
   end

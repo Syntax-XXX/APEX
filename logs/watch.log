@@ -403,3 +403,13 @@
 20:31:18 Versuch #2 | 0 km/h G0 | Strecke 0 m | Bester #1 1401 m | Schalten Netz/Regel 0/0 | FPS 124
 20:31:48 Versuch #4 | 71 km/h G2 | Strecke 190 m | Bester #1 1401 m | Schalten Netz/Regel 0/1 | FPS 127
 20:32:19 Versuch #5 | 85 km/h G2 | Strecke 322 m | Bester #1 1401 m | Schalten Netz/Regel 0/3 | FPS 136
+20:32:49 Versuch #6 | 43 km/h G1 | Strecke 103 m | Bester #1 1401 m | Schalten Netz/Regel 0/0 | FPS 123
+20:33:19 Versuch #6 | 93 km/h G2 | Strecke 610 m | Bester #1 1401 m | Schalten Netz/Regel 0/1 | FPS 25
+20:33:49 Versuch #6 | 94 km/h G2 | Strecke 1195 m | Bester #1 1401 m | Schalten Netz/Regel 0/1 | FPS 143
+20:34:20 Versuch #6 | 57 km/h G2 | Strecke 1777 m | Bester #1 1401 m | Schalten Netz/Regel 0/1 | FPS 134
+20:34:50 Versuch #6 | 61 km/h G2 | Strecke 2227 m | Bester #1 1401 m | Schalten Netz/Regel 0/2 | FPS 27
+20:35:20 Versuch #7 | 66 km/h G2 | Strecke 39 m | Bester #6 2598 m | Schalten Netz/Regel 0/1 | FPS 148
+20:35:50 Versuch #8 | 25 km/h G0 | Strecke 0 m | Bester #6 2598 m | Schalten Netz/Regel 0/0 | FPS 113
+20:36:21 Versuch #8 | 25 km/h G0 | Strecke 0 m | Bester #6 2598 m | Schalten Netz/Regel 0/0 | FPS 146
+20:36:21 PROBLEM: Versuch #8 kommt seit 30s nicht vorwaerts (0 m)
+20:36:51 PROBLEM: APEX ist aus (gestoppt)
