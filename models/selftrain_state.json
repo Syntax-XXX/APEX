@@ -1,8 +1,8 @@
 {
- "champion": "apex_v147",
- "champion_score": null,
+ "champion": "apex_v189",
+ "champion_score": 681.395621934298,
  "candidate": null,
- "version": 180,
+ "version": 191,
  "history": [
   {
    "zeit": 1797179390.7801154,
@@ -18,7 +18,22 @@
    "zeit": 1797182241.2514856,
    "champion": "apex_v147",
    "score": 320.91880024737173
+  },
+  {
+   "zeit": 1797182581.5086713,
+   "champion": "apex_v181",
+   "score": 428.55319630750654
+  },
+  {
+   "zeit": 1797182676.352605,
+   "champion": "apex_v184",
+   "score": 545.552407746137
+  },
+  {
+   "zeit": 1797182891.4010594,
+   "champion": "apex_v189",
+   "score": 681.395621934298
   }
  ],
- "base": "apex_v147"
+ "base": "apex_v191"
 }

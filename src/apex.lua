@@ -21,7 +21,7 @@ local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, l
             maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1500, restartOnCrash = true,
             slowKmh = 10, slowTime = 10, maxGearWear = 0.30,
             learn = true, noiseSt = 0.04, noiseTh = 0.18, evalEvery = 3,
-            assist = 0.5, steerSmooth = 0.25, ppGain = 1.6 }
+            assist = 0.5, steerSmooth = 0.25, ppGain = 1.6, aLat = 8.0, aBrake = 7.0 }
 -- ---------- Lernprotokoll ----------
 local LOG, logAcc, NZ = nil, 0, { st = 0, th = 0, t = 9 }
 local prevCum, isEval = nil, false
@@ -276,6 +276,7 @@ local function drawOverlay()
       if A.best then im.TextColored(GREEN, string.format("Bester: #%d  %d m  %.0f s  max %d km/h", A.best.nr, A.best.strecke, A.best.zeit, A.best.vmax)) end
       im.Text(string.format("Schalten: Netz %d / Regel %d %s", S.netShifts or 0, S.ruleShifts or 0, O.shiftBy and ("(zuletzt " .. O.shiftBy .. ")") or ""))
       im.Text(string.format("Stuetzraeder (Spurhalter): %d %%", math.floor(P.assist * 100)))
+      im.TextColored((O.v or 0) > (O.vlim or 999) and RED or GREEN, string.format("Kurven-Limit voraus: %.0f km/h%s", math.min(O.vlim or 0, 999), O.slide and "   RUTSCHT!" or ""))
       if (O.starting or 0) > 0 then im.TextColored(RED, "Motor wird gestartet ...") end
       local w = (E.wear or 0) * 100
       im.TextColored(col(w, 10, 20), string.format("Getriebe-Verschleiss max %.0f %% (Gang %d) - Reset ab %.0f %%", w, E.wearGear or 0, P.maxGearWear * 100))
@@ -405,6 +406,9 @@ local function onUpdate(dtReal, dtSim)
     st = (1 - P.assist) * st + P.assist * pp
     -- Lenkgrenze nach Tempo (bei 60 km/h ca. 0.4)
     local smax = clamp(7 / (v + 3), 0.25, 1)
+    local vlat = f[2] * 5
+    O.slide = math.abs(vlat) > 2.5
+    if O.slide then smax = math.max(smax, 0.7) end  -- Gegenlenken erlauben
     -- Erkundung Lenkung (vor Daempfung, damit sie gedaempft wird)
     if P.learn and not isEval then st = st + NZ.st end
     st = clamp(st, -smax, smax)
@@ -455,6 +459,27 @@ local function onUpdate(dtReal, dtSim)
       if NZ.t > 0.4 then NZ.t = 0; NZ.st = gauss() * P.noiseSt; NZ.th = gauss() * P.noiseTh end
       th = clamp(th + NZ.th, 0, 1)
     end
+    -- Kurven-Tempomat: sicheres Tempo aus Kruemmung voraus
+    local vlim = 99
+    for d = 10, 90, 5 do
+      local a1, a2, a3 = atDist(d), atDist(d + 6), atDist(d + 12)
+      local h1 = math.atan2(a2.y - a1.y, a2.x - a1.x)
+      local h2 = math.atan2(a3.y - a2.y, a3.x - a2.x)
+      local dh = math.abs((h2 - h1 + math.pi) % (2 * math.pi) - math.pi)
+      if dh > 0.01 then
+        local Rr = 6 / dh
+        local vs = math.sqrt(P.aLat * Rr)
+        vlim = math.min(vlim, math.sqrt(vs * vs + 2 * P.aBrake * math.max(0, d - v * 0.3)))
+      end
+    end
+    O.vlim = vlim * 3.6
+    local w = math.max(P.assist, 0.35)
+    if v > vlim then
+      th = th * (1 - w)
+      br = math.max(br, w * clamp((v - vlim) / 4, 0, 1))
+      S.assistBrakes = (S.assistBrakes or 0) + dt
+    end
+    if O.slide then th = th * (1 - w) end
     -- Mindestgas bei niedrigem Tempo (ausser APEX will bremsen)
     if v < 8.3 and br < 0.2 and not O.launch then th = math.max(th, 0.4) end
     -- Runterschalten wenn Drehzahl zu tief
