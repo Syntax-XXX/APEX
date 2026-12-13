@@ -18,7 +18,9 @@ local offT, stuckT, clock = 0, 0, 0
 local showOverlay = true
 local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
-            maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1500, restartOnCrash = true }
+            maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1500, restartOnCrash = true,
+            slowKmh = 10, slowTime = 10 }
+local slowT = 0
 local startPose = nil          -- {pos, rot} beim Start -> Neustartpunkt
 local A = { n = 0, list = {}, best = nil }  -- Versuche
 
@@ -214,6 +216,7 @@ local function drawOverlay()
       if A.best then im.TextColored(GREEN, string.format("Bester: #%d  %d m  %.0f s  max %d km/h", A.best.nr, A.best.strecke, A.best.zeit, A.best.vmax)) end
       im.Text(string.format("Schalten: Netz %d / Regel %d %s", S.netShifts or 0, S.ruleShifts or 0, O.shiftBy and ("(zuletzt " .. O.shiftBy .. ")") or ""))
       if (O.starting or 0) > 0 then im.TextColored(RED, "Motor wird gestartet ...") end
+      if (O.slowT or 0) > 2 then im.TextColored(RED, string.format("unter %d km/h seit %.0f s (Neustart bei %d s)", P.slowKmh, O.slowT, P.slowTime)) end
     end
     im.Text(string.format("Zeit %4.0f s  Strecke %.2f km  Schnitt %d km/h  Max %d", S.t or 0, (S.dist or 0) / 1000,
       (S.t or 0) > 0 and math.floor((S.dist or 0) / S.t * 3.6) or 0, math.floor(S.vmax or 0)))
@@ -357,8 +360,11 @@ local function onUpdate(dtReal, dtSim)
   local crashed = S.lastDmg and dmg - S.lastDmg > P.crashDamage
   if crashed then S.crashes = (S.crashes or 0) + 1 end
   S.lastDmg = dmg
-  if mode == "fahrt" and P.restartOnCrash and (crashed or offT > 1.5 or stuckT > 8) then
-    local why = crashed and "Crash" or (offT > 1.5 and "Abflug" or "festgesteckt")
+  if v * 3.6 < P.slowKmh then slowT = slowT + dt else slowT = 0 end
+  O.slowT = slowT
+  if mode == "fahrt" and P.restartOnCrash and (crashed or offT > 1.5 or stuckT > 8 or slowT > P.slowTime) then
+    local why = crashed and "Crash" or (offT > 1.5 and "Abflug" or (slowT > P.slowTime and "zu langsam" or "festgesteckt"))
+    slowT = 0
     newAttempt(why)
     O.lastReason = why
     return
