@@ -105,7 +105,12 @@ def ok(key):
         log(f"OK wieder: {key}")
 
 
+last_report = 0
 while True:
+    if time.time() - last_report > 1800:              # Morgenbericht alle 30 min auffrischen
+        last_report = time.time()
+        subprocess.run(["/mnt/daten/beamng-ai/.venv/bin/python", "src/bericht.py"], cwd="/mnt/daten/beamng-ai",
+                       capture_output=True, timeout=120)
     try:
         ap = autopilot()
         if not game_running():

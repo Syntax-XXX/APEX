@@ -1,3 +1,6 @@
 models/apex_v*
 !models/apex_v1.*
 logs/
+__pycache__/
+*.pyc
+.devteam/

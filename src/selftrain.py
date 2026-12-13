@@ -249,6 +249,13 @@ def ep_score(e):
         sc += 300 + max(0.0, 200 - float(e["reason"].split()[1])) * 3
     return sc
 
+def robust(xs):
+    """Mittelwert ohne besten + schlechtesten Versuch (ein Gluecks-/Pechlauf entscheidet nicht allein)"""
+    xs = sorted(xs)
+    if len(xs) >= 5:
+        xs = xs[1:-1]
+    return float(np.mean(xs)) if xs else 0.0
+
 def gen_cycle():
     """Generationen: Champion 4 Versuche -> Herausforderer trainieren -> 4 Versuche -> Vergleich"""
     st = load_state()
@@ -268,7 +275,7 @@ def gen_cycle():
         log(f"  Generation {g['n']}: {('Champion ' + st['champion']) if key == 'champ' else ('Herausforderer ' + str(g['candidate']))} {len(g[key])}/{GEN_RUNS}")
         save_state(st); return
     if key == "champ":
-        st["champion_score"] = float(np.mean(g["champ"]))
+        st["champion_score"] = robust(g["champ"])
         st["base"] = st["champion"]
         name = train_round(st, eps)
         if not name:
@@ -277,7 +284,7 @@ def gen_cycle():
         set_current(name)
         log(f"Generation {g['n']}: Champion {st['champion']} Schnitt {st['champion_score']:.0f} -> Herausforderer {name} faehrt jetzt {GEN_RUNS} Versuche")
     else:
-        cm, km = float(np.mean(g["champ"])), float(np.mean(g["cand"]))
+        cm, km = robust(g["champ"]), robust(g["cand"])
         if km > cm * 1.10:   # mind. 10 % besser, sonst Zufall
             log(f"NEUER CHAMPION {g['candidate']}: {km:.0f} vs {cm:.0f} (alt {st['champion']})")
             st["history"].append({"zeit": time.time(), "champion": g["candidate"], "score": km})

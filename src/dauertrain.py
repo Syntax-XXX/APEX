@@ -24,6 +24,7 @@ BATCH = 4096           # groessere Batches = P100 besser ausgelastet
 ALPHA = 2.5            # TD3+BC: Gewicht Q gegen Nachahmung
 HUMAN_W = 0.5          # Gewicht Elias-Daten im Actor
 POLICY_DELAY = 2
+NSTEP = 3              # n-Schritt-Lernen: Belohnungen 3 Schritte (0,3 s) zusammen -> schnellere Rueckmeldung
 TAU = 0.005
 RELOAD_S = 60
 LO = torch.tensor([-1, 0, 0, 0], device=dev, dtype=torch.float32)
@@ -47,7 +48,7 @@ def act4(net, x):
 
 def build_replay(mu, sd):
     eps = S.read_runs()
-    X, A, R, X2, D, SH, PR = [], [], [], [], [], [], []
+    X, A, R, X2, D, SH, PR, GN = [], [], [], [], [], [], [], []
     for e in eps:
         r = e["rows"]
         if len(r) < 3:
@@ -62,13 +63,24 @@ def build_replay(mu, sd):
         rew[-1] -= pen
         if e["reason"].startswith("Runde"):
             rew[-1] += 100
-        done = np.zeros(len(r)); done[-1] = 0 if e["reason"].startswith(("keine Route", "Zeitlimit")) else 1   # Zeitlimit = kein echtes Ende
+        term = 0 if e["reason"].startswith(("keine Route", "Zeitlimit")) else 1   # Zeitlimit = kein echtes Ende
         f = r[:, 8:]
+        # n-Schritt-Rueckgabe: Rn = r_t + g r_t+1 + g^2 r_t+2, Ziel-Zustand t+n, Abzinsung g^k
+        T = len(r); ar = np.arange(T)
+        Rn = np.zeros(T); disc = np.ones(T); nxt = ar.copy(); alive = np.ones(T, bool)
+        for k in range(NSTEP):
+            valid = alive & (ar + k <= T - 1)
+            j = np.minimum(ar + k, T - 1)
+            Rn += np.where(valid, disc * rew[j], 0.0)
+            disc = np.where(valid, disc * GAMMA, disc)
+            nxt = np.where(valid, np.minimum(j + 1, T - 1), nxt)
+            alive = valid & (ar + k < T - 1)
+        done = np.where(ar + NSTEP - 1 >= T - 1, term, 0).astype(np.float64)
         # Prioritaet: die letzten 3 s vor einem Fehler 4x so oft ueben
         pr = np.ones(len(r))
         if pen > 0:
             pr[max(0, len(r) - 30):] = 4.0
-        X.append(f); X2.append(np.vstack([f[1:], f[-1:]])); A.append(r[:, 3:7]); R.append(rew); D.append(done); SH.append(r[:, 7]); PR.append(pr)
+        X.append(f); X2.append(f[nxt]); A.append(r[:, 3:7]); R.append(Rn); D.append(done); SH.append(r[:, 7]); PR.append(pr); GN.append(disc)
     if not X:
         return None, len(eps)
     cat = lambda L: np.concatenate(L).astype(np.float32)
@@ -76,7 +88,7 @@ def build_replay(mu, sd):
     X, X2 = cat(X), cat(X2)
     return dict(x=norm(X), x2=norm(X2), a=torch.tensor(cat(A), device=dev), r=torch.tensor(cat(R), device=dev),
                 d=torch.tensor(cat(D), device=dev), sh=torch.tensor(cat(SH), device=dev).long(),
-                p=torch.tensor(cat(PR), device=dev)), len(eps)
+                p=torch.tensor(cat(PR), device=dev), g=torch.tensor(cat(GN), device=dev)), len(eps)
 
 
 def main():
@@ -85,9 +97,19 @@ def main():
     mu, sd, H = ck["mu"], np.maximum(ck["sd"], 0.1), ck["H"]   # Mindest-Streuung: seltene Eingaenge explodieren sonst
     actor = S.Net(NF, H).to(dev); actor.load_state_dict(ck["state"])
     actor_t = copy.deepcopy(actor)
-    critic = Critic().to(dev); critic_t = copy.deepcopy(critic)
+    critic = Critic().to(dev)
+    CK = S.ROOT / "models" / "critic.pt"            # Kritiker ueberlebt Neustarts
+    if CK.exists():
+        try:
+            c = torch.load(CK, weights_only=False)
+            if c.get("nf") == NF and c.get("nstep") == NSTEP:
+                critic.load_state_dict(c["state"]); S.log("Kritiker geladen (Wissen von vorher)")
+        except Exception as ex:
+            S.log(f"Kritiker nicht ladbar ({ex!r}) - neu")
+    critic_t = copy.deepcopy(critic)
     oa = torch.optim.Adam(actor.parameters(), 3e-5)
     oc = torch.optim.Adam(critic.parameters(), 3e-4)
+    t_save = time.time()
     hd = np.load(S.ROOT / "data" / "dataset.npz")
     Xh = torch.tensor(np.clip((S.pad_feats(hd["F"], hd["T"]) - mu) / sd, -10, 10), dtype=torch.float32, device=dev)
     Yh = torch.tensor(hd["T"], dtype=torch.float32, device=dev)
@@ -157,12 +179,12 @@ def main():
         # --- Kritiker-Schritt
         N = len(rb["x"])
         i = torch.multinomial(rb["p"], BATCH, replacement=True)
-        x, a, r, x2, d = rb["x"][i], rb["a"][i], rb["r"][i], rb["x2"][i], rb["d"][i]
+        x, a, r, x2, d, gn = rb["x"][i], rb["a"][i], rb["r"][i], rb["x2"][i], rb["d"][i], rb["g"][i]
         with torch.no_grad():
             a2, _ = act4(actor_t, x2)
             a2 = torch.max(torch.min(a2 + (0.1 * torch.randn_like(a2)).clamp(-0.25, 0.25), HI), LO)
             q1t, q2t = critic_t(x2, a2)
-            y = r + GAMMA * (1 - d) * torch.min(q1t, q2t)
+            y = r + gn * (1 - d) * torch.min(q1t, q2t)
         q1, q2 = critic(x, a)
         y = y.clamp(-300, 300)
         lc = Fn.smooth_l1_loss(q1, y) + Fn.smooth_l1_loss(q2, y)
@@ -192,6 +214,9 @@ def main():
             oa = torch.optim.Adam(actor.parameters(), 3e-5)
         if steps % 2000 == 0:
             s_rate = 2000 / (time.time() - t_rate); t_rate = time.time()
+            if time.time() - t_save > 300 and torch.isfinite(lc):
+                t_save = time.time()
+                torch.save({"state": critic.state_dict(), "nf": NF, "nstep": NSTEP}, CK)
 
 
 if __name__ == "__main__":

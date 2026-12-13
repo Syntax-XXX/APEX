@@ -19,7 +19,7 @@ local showOverlay = true
 local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
             maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1000, restartOnCrash = true,
-            slowKmh = 10, slowTime = 10, maxTime = 240, maxGearWear = 0.30, varyStart = true, laneKeep = false, maxKmh = 999,
+            slowKmh = 10, slowTime = 10, maxTime = 480, maxGearWear = 0.30, varyStart = true, laneKeep = false, maxKmh = 999,
             learn = true, noiseSt = 0.04, noiseTh = 0.18, evalEvery = 3,
             assist = 0.5, steerSmooth = 0.3, ppGain = 1.3, yawDamp = 0.08, aLat = 8.0, aBrake = 7.0 }
 -- ---------- Lernprotokoll ----------
@@ -590,7 +590,9 @@ local function checkNewModel()
   if fk then local x = tonumber(fk:read("*l") or ""); fk:close(); if x and P.laneKeep then P.maxKmh = clamp(x, 30, 200) end end
   local ft = io.open("apex/timescale.txt", "r") -- Zeitraffer (nur Training)
   if ft then local x = tonumber(ft:read("*l") or ""); ft:close(); if x then P.timeScale = clamp(x, 1, 4) end end
-  if P.learn and not O.testMode then be:setSimulationTimeScale(P.timeScale or 1) end
+  local fn = io.open("apex/nacht.txt", "r")       -- Nachtmodus: Himmelskamera + mehr Zeitraffer (niemand schaut zu)
+  if fn then P.night = (fn:read("*l") or ""):find("an") ~= nil; fn:close() end
+  if P.learn and not O.testMode then be:setSimulationTimeScale(P.night and (P.nightScale or 3) or (P.timeScale or 1)) end
 end
 
 local function newAttempt(reason)
@@ -754,6 +756,10 @@ local lastSt, lastUserGear = 0, nil
 local function onUpdate(dtReal, dtSim)
   M.simTotal = (M.simTotal or 0) + (dtSim or 0); M.realTotal = (M.realTotal or 0) + (dtReal or 0)
   if mode == "aus" then return end
+  if P.night and mode == "fahrt" and not O.testMode then
+    O.camT = (O.camT or 0) + (dtReal or 0)
+    if O.camT > 5 then O.camT = 0; M._skyCam() end
+  end
   veh = be:getPlayerVehicle(0)
   if not veh then return end
   veh:queueLuaCommand(VEH_QUERY)
@@ -1138,6 +1144,7 @@ function M.test(opts)
   be:setSimulationTimeScale(1)
   O.testMode = true
   setAutopilot(false)
+  if commands.isFreeCamera() then commands.setGameCamera() end
   return begin("fahrt", opts) .. " [TEST: Echtzeit, ohne Zufall]"
 end
 function M.shadow(opts) return begin("schatten", opts) end
@@ -1161,6 +1168,26 @@ function M.stats()
   o.v, o.gear, o.lat, o.st, o.th, o.br, o.cl, o.rpm, o.launch = O.v, E.gear, O.lat, O.st, O.th, O.br, O.cl, E.rpm, O.launch
   return jsonEncode(o)
 end
+-- Nachtmodus: Kamera schaut 400 m ueber dem Auto in den Himmel -> GPU fast frei, mehr FPS, mehr Zeitraffer
+local function skyCam()
+  if not veh then return end
+  local p = veh:getPosition()
+  if not commands.isFreeCamera() then commands.setFreeCamera() end
+  core_camera.setPosRot(0, p.x, p.y, p.z + 400, 0.7071068, 0, 0, 0.7071068)
+end
+function M.nacht(on)
+  local fn = io.open("apex/nacht.txt", "w")
+  if fn then fn:write(on and "an\n" or "aus\n"); fn:close() end
+  P.night = on and true or false
+  if on and mode == "fahrt" and not O.testMode then
+    skyCam(); be:setSimulationTimeScale(P.nightScale or 3)
+  else
+    if commands.isFreeCamera() then commands.setGameCamera() end
+    if mode == "fahrt" and not O.testMode and P.learn then be:setSimulationTimeScale(P.timeScale or 1) end
+  end
+  return "Nachtmodus " .. (on and "AN (Himmelskamera, Zeitraffer x" .. (P.nightScale or 3) .. ")" or "AUS")
+end
+M._skyCam = skyCam
 function M.rate() return string.format("%.3f %.3f", M.simTotal or 0, M.realTotal or 0) end
 function M._test(name, x) loadNet(name or "apex_v1") return jsonEncode(forward(x)) end
 
