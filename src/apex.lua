@@ -60,8 +60,37 @@ local function forward(x)
   return h
 end
 
+-- ---------- Feste Strecke (Elias' Runde, aus build_route.py) ----------
+local ROUTE, N = nil, 0
+local lapStart, lapIdxBase = 0, 0
+local function loadRoute()
+  local lvl = getCurrentLevelIdentifier and getCurrentLevelIdentifier() or ""
+  ROUTE = jsonReadFile("apex/route_" .. lvl .. ".json")
+  N = ROUTE and #ROUTE.points or 0
+  return ROUTE ~= nil
+end
+
+local function buildLoop(pos)
+  path, rad, cum = {}, {}, {}
+  for rep = 1, 3 do
+    for _, q in ipairs(ROUTE.points) do
+      path[#path + 1] = vec3(q[1], q[2], q[3]); rad[#rad + 1] = q[4]
+    end
+  end
+  cum[1] = 0
+  for i = 2, #path do cum[i] = cum[i - 1] + (path[i] - path[i - 1]):length() end
+  local best, bi = 1e18, 1
+  for i = 1, N do
+    local d = (path[i] - pos):squaredLength()
+    if d < best then best, bi = d, i end
+  end
+  idx = bi
+  return true
+end
+
 -- ---------- Route (Mittellinie, ohne Spurversatz – wie Training) ----------
 local function planRoute()
+  if ROUTE then return buildLoop(V(veh:getPosition())) end
   local m = map.getMap()
   local pos, dir = V(veh:getPosition()), V(veh:getDirectionVector())
   local n1, n2 = map.findBestRoad(pos, dir)
@@ -213,6 +242,11 @@ local function drawOverlay()
     if mode == "fahrt" then
       im.TextColored(YELLOW, string.format("VERSUCH #%d", A.n))
       if O.lastReason then im.SameLine(); im.TextColored(RED, "  (letzter: " .. O.lastReason .. ")") end
+      if ROUTE then
+        im.Text(string.format("Runde laeuft %.1f s   Runden %d", clock - lapStart, S.laps or 0))
+        im.TextColored(GREEN, string.format("Beste Runde APEX: %s   |   Elias: %.1f s",
+          A.bestLap and string.format("%.1f s", A.bestLap) or "-", ROUTE.lapTime or 0))
+      end
       if A.best then im.TextColored(GREEN, string.format("Bester: #%d  %d m  %.0f s  max %d km/h", A.best.nr, A.best.strecke, A.best.zeit, A.best.vmax)) end
       im.Text(string.format("Schalten: Netz %d / Regel %d %s", S.netShifts or 0, S.ruleShifts or 0, O.shiftBy and ("(zuletzt " .. O.shiftBy .. ")") or ""))
       if (O.starting or 0) > 0 then im.TextColored(RED, "Motor wird gestartet ...") end
@@ -252,6 +286,7 @@ local function newAttempt(reason)
   offT, stuckT = 0, 0
   path, rad, cum, idx = {}, {}, {}, 1   -- Route erst nach dem Teleport neu planen
   O.wait = 0
+  lapStart = 0
 end
 
 -- ---------- Hauptschleife ----------
@@ -285,7 +320,23 @@ local function onUpdate(dtReal, dtSim)
   local v = vel:length()
   local lat
   idx, lat = closest(pos)
-  if cum[#cum] - cum[idx] < 170 or lat > 25 then
+  if ROUTE then
+    if idx > N and idx - N < 40 and (S.lapArmed ~= false) then
+      -- Start/Ziel ueberquert
+      if clock - lapStart > 20 then
+        local lt = clock - lapStart
+        S.laps = (S.laps or 0) + 1
+        S.lastLap = lt
+        if not S.bestLap or lt < S.bestLap then S.bestLap = lt end
+        A.bestLap = (not A.bestLap or lt < A.bestLap) and lt or A.bestLap
+        A.laps = A.laps or {}
+        A.laps[#A.laps + 1] = { versuch = A.n, zeit = math.floor(lt * 10) / 10 }
+      end
+      lapStart = clock
+      idx = idx - N
+    elseif idx > 2 * N then idx = idx - N end
+    if lat > 25 then buildLoop(pos); idx, lat = closest(pos) end
+  elseif cum[#cum] - cum[idx] < 170 or lat > 25 then
     if not planRoute() then return end
     idx, lat = closest(pos)
   end
@@ -389,8 +440,19 @@ local function begin(newMode, opts)
   S, clock, lastShift, lastDir, lastSt, lastUserGear = { t = 0, dist = 0, vmax = 0, offs = 0, crashes = 0, shifts = 0, routes = 0 }, 0, -10, nil, 0, nil
   if newMode == "fahrt" then veh:queueLuaCommand("ai.setMode('disabled') controller.mainController.setGearboxMode('realistic')") end
   startPose = { pos = V(veh:getPosition()), rot = quat(veh:getRotation()) }
+  if loadRoute() and newMode == "fahrt" then
+    local p1 = ROUTE.points[1]
+    local h = ROUTE.startHeading
+    local dir = vec3(h[1], h[2], 0):normalized()
+    startPose = { pos = vec3(p1[1], p1[2], p1[3] + 0.5), rot = quatFromDir(dir, vec3(0, 0, 1)) }
+    veh:queueLuaCommand("obj:requestReset(RESET_PHYSICS)")
+    spawn.safeTeleport(veh, startPose.pos, startPose.rot)
+    path, rad, cum, idx, O.wait = {}, {}, {}, 1, 0
+  end
+  lapStart = 0
   A = { n = 1, list = {}, best = nil }
   S.netShifts, S.ruleShifts = 0, 0
+  if #path == 0 and ROUTE then mode = newMode return "APEX " .. newMode .. " (" .. modelName .. ") auf Elias-Runde " .. math.floor(ROUTE.length) .. " m" end
   if not planRoute() then return "keine Route" end
   mode = newMode
   return "APEX " .. newMode .. " (" .. modelName .. "), Route " .. math.floor(cum[#cum]) .. " m"
@@ -408,7 +470,8 @@ function M.set(opts) for k, v in pairs(opts or {}) do P[k] = v end return jsonEn
 function M.stats()
   local o = { mode = mode, model = modelName }
   for k, v in pairs(S) do if type(v) == "number" then o[k] = math.floor(v * 100) / 100 elseif k == "agree" then o.agree = v end end
-  o.attempt, o.best, o.history = A.n, A.best, A.list
+  o.attempt, o.best, o.history, o.bestLap, o.laps = A.n, A.best, A.list, A.bestLap, A.laps
+  o.lapRunning = clock - lapStart; o.route = ROUTE and math.floor(ROUTE.length) or nil
   o.avgKmh = (S.t or 0) > 0 and math.floor((S.dist or 0) / S.t * 3.6) or 0
   o.v, o.gear, o.lat, o.st, o.th, o.br, o.cl, o.rpm, o.launch = O.v, E.gear, O.lat, O.st, O.th, O.br, O.cl, E.rpm, O.launch
   return jsonEncode(o)
