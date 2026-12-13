@@ -19,7 +19,7 @@ local showOverlay = true
 local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
             maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1500, restartOnCrash = true,
-            slowKmh = 10, slowTime = 10, maxGearWear = 0.30,
+            slowKmh = 10, slowTime = 10, maxGearWear = 0.30, varyStart = true,
             learn = true, noiseSt = 0.04, noiseTh = 0.18, evalEvery = 3,
             assist = 0.5, steerSmooth = 0.3, ppGain = 1.3, yawDamp = 0.08, aLat = 8.0, aBrake = 7.0 }
 -- ---------- Lernprotokoll ----------
@@ -264,6 +264,7 @@ local function drawOverlay()
     end
     im.Separator()
     if mode == "fahrt" then
+      im.Text(string.format("Start bei %d %% der Runde", math.floor((O.startFrac or 0) * 100)))
       im.TextColored(YELLOW, string.format("VERSUCH #%d  %s", A.n, isEval and "[BEWERTUNG - ohne Zufall]" or (P.learn and "[Lernen + Erkunden]" or "")))
       im.Text(string.format("Fortschritt %.0f m", S.prog or 0))
       if O.newModel then im.TextColored(GREEN, "Neues Modell geladen: " .. O.newModel) end
@@ -321,6 +322,15 @@ local function newAttempt(reason)
   A.n = A.n + 1
   S = { t = 0, dist = 0, vmax = 0, offs = 0, crashes = 0, shifts = 0, routes = 0, netShifts = 0, ruleShifts = 0 }
   clock, lastShift, lastDir, lastSt = 0, -10, nil, 0
+  if ROUTE and P.varyStart then
+    -- wechselnde Startpunkte: 0 / 25 / 50 / 75 % der Runde
+    local frac = ({ 0, 0.25, 0.5, 0.75 })[(A.n % 4) + 1]
+    local i = math.max(1, math.floor(N * frac))
+    local p1, p2 = ROUTE.points[i], ROUTE.points[math.min(N, i + 3)]
+    local dir = vec3(p2[1] - p1[1], p2[2] - p1[2], 0):normalized()
+    startPose = { pos = vec3(p1[1], p1[2], p1[3] + 0.5), rot = quatFromDir(dir, vec3(0, 0, 1)) }
+    O.startFrac = frac
+  end
   if startPose and veh then
     veh:queueLuaCommand("obj:requestReset(RESET_PHYSICS)")
     spawn.safeTeleport(veh, startPose.pos, startPose.rot)
@@ -368,9 +378,9 @@ local function onUpdate(dtReal, dtSim)
   local lat
   idx, lat = closest(pos)
   if ROUTE then
-    if idx > N and idx - N < 40 and (S.lapArmed ~= false) then
-      -- Start/Ziel ueberquert
-      if clock - lapStart > 20 then
+    if (S.prog or 0) >= ROUTE.length - 5 and clock > 20 then
+      -- volle Rundenlaenge gefahren (egal ab welchem Startpunkt)
+      do
         local lt = clock - lapStart
         S.laps = (S.laps or 0) + 1
         S.lastLap = lt
@@ -384,9 +394,8 @@ local function onUpdate(dtReal, dtSim)
           return
         end
       end
-      lapStart = clock
-      idx = idx - N
-    elseif idx > 2 * N then idx = idx - N end
+    end
+    if idx > 2 * N then idx = idx - N end
     if lat > 25 then buildLoop(pos); idx, lat = closest(pos) end
   elseif cum[#cum] - cum[idx] < 170 or lat > 25 then
     if not planRoute() then return end
