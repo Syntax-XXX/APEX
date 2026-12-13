@@ -18,7 +18,7 @@ local offT, stuckT, clock = 0, 0, 0
 local showOverlay = true
 local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
-            maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1000, restartOnCrash = true,
+            maxRpm = 8000, ruleShiftUp = 0.80, crashDamage = 1000, restartOnCrash = true,
             slowKmh = 10, slowTime = 10, maxTime = 480, maxGearWear = 0.30, varyStart = true, laneKeep = false, maxKmh = 999,
             learn = true, noiseSt = 0.04, noiseTh = 0.18, evalEvery = 3,
             assist = 0.5, steerSmooth = 0.3, ppGain = 1.3, yawDamp = 0.08, aLat = 8.0, aBrake = 7.0 }
@@ -890,7 +890,8 @@ local function onUpdate(dtReal, dtSim)
       if sh > 0 and rpm < 3000 then target = gear; S.blocked = (S.blocked or 0) + 1 end           -- zu frueh
       if target ~= gear then shiftTo(target); S.shifts = S.shifts + 1; S.netShifts = S.netShifts + 1; O.shiftBy = "Netz" end
       lastShift = clock
-    elseif (E.rpm or 0) > P.maxRpm * P.ruleShiftUp and gear >= 1 and gear < 6 and clock - lastShift > P.shiftCooldown then
+    elseif (E.rpm or 0) > P.maxRpm * P.ruleShiftUp and gear >= 1 and gear < 6 and clock - lastShift > P.shiftCooldown
+        and not O.launch and (O.cl or 0) < 0.3 and v * 3.6 > 25 then   -- nur eingekuppelt (sonst Kaskade beim Anfahren)
       shiftTo(gear + 1); S.shifts = S.shifts + 1; S.ruleShifts = S.ruleShifts + 1; O.shiftBy = "Regel"
       lastShift = clock
     end
