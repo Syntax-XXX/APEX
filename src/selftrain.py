@@ -211,7 +211,7 @@ def prune(st, keep_last=5):
             for f in [ROOT / "models" / f"{n}.pt", ROOT / "models" / f"{n}.json", GAME / f"{n}.json"]:
                 f.unlink(missing_ok=True)
 
-GEN_RUNS = 4   # Versuche pro Modell und Generation
+GEN_RUNS = 6   # Versuche pro Modell und Generation
 
 def ep_score(e):
     sc = e["prog"] + 0.5 * e["prog"] / max(e["time"], 1) * 3.6
@@ -251,7 +251,7 @@ def gen_cycle():
         log(f"Generation {g['n']}: Champion {st['champion']} Schnitt {st['champion_score']:.0f} -> Herausforderer {name} faehrt jetzt {GEN_RUNS} Versuche")
     else:
         cm, km = float(np.mean(g["champ"])), float(np.mean(g["cand"]))
-        if km > cm:
+        if km > cm * 1.10:   # mind. 10 % besser, sonst Zufall
             log(f"NEUER CHAMPION {g['candidate']}: {km:.0f} vs {cm:.0f} (alt {st['champion']})")
             st["history"].append({"zeit": time.time(), "champion": g["candidate"], "score": km})
             import shutil; (ROOT / "models" / "champions").mkdir(exist_ok=True)
