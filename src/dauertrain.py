@@ -8,7 +8,7 @@
   Verliert er, wird der Fahrer auf den Champion zurueckgesetzt (Kritiker behalten ihr Wissen).
 python src/dauertrain.py
 """
-import sys, time, json, copy
+import sys, time, json, copy, subprocess
 from pathlib import Path
 import numpy as np
 import torch, torch.nn as nn, torch.nn.functional as Fn
@@ -108,7 +108,31 @@ def main():
     last_reload, last_check, steps, lc_avg = time.time(), 0, 0, 0.0
     seen_ends = S.count_ends()
     t_rate, s_rate = time.time(), 0
+    t_status, t_start, gpu = 0, time.time(), None
+    def write_status():
+        nonlocal gpu
+        try:
+            gpu = subprocess.run(["nvidia-smi", "-i", "1", "--query-gpu=utilization.gpu,temperature.gpu",
+                                  "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5).stdout.strip()
+        except Exception:
+            pass
+        stt = S.load_state(); g = stt.get("gen", {})
+        hist = [h for h in stt.get("history", []) if h.get("score")]
+        try: n_hot = sum(1 for _ in open(S.GAME / "hotspots.csv"))
+        except Exception: n_hot = 0
+        out = {"steps": steps, "rate": round(s_rate), "qerr": round(lc_avg, 3), "moments": int(len(rb["x"])) if rb else 0,
+               "episodes": n_eps, "champion": stt["champion"], "champScore": stt.get("champion_score"),
+               "gen": g.get("n", 0), "phase": g.get("phase"), "candidate": g.get("candidate"),
+               "champRuns": [round(x) for x in g.get("champ", [])], "candRuns": [round(x) for x in g.get("cand", [])],
+               "genRuns": S.GEN_RUNS, "nChampions": len(hist), "bestScore": max([h["score"] for h in hist], default=None),
+               "gpu": gpu, "hotspots": n_hot, "uptime": round(time.time() - t_start), "time": time.strftime("%H:%M:%S"), "ts": int(time.time())}
+        tmp = S.GAME / "train_status.json.tmp"
+        tmp.write_text(json.dumps(out)); tmp.replace(S.GAME / "train_status.json")
     while True:
+        if time.time() - t_status > 10:
+            t_status = time.time()
+            try: write_status()
+            except Exception as ex: S.log(f"Status-Datei: {ex!r}")
         # --- neue Daten / Generationen
         if time.time() - last_check > 2:
             last_check = time.time()
