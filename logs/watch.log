@@ -615,3 +615,31 @@
 22:10:43 Versuch #1 | 61 km/h G2 | Strecke 58 m | Bester #- - m | Schalten Netz/Regel 0/1 | FPS 72
 22:11:14 Versuch #1 | 71 km/h G2 | Strecke 491 m | Bester #- - m | Schalten Netz/Regel 0/3 | FPS 80
 22:11:44 Versuch #4 | 58 km/h G2 | Strecke 57 m | Bester #1 625 m | Schalten Netz/Regel 0/1 | FPS 50
+22:12:14 Versuch #4 | 43 km/h G2 | Strecke 450 m | Bester #1 625 m | Schalten Netz/Regel 0/3 | FPS 48
+22:12:44 Versuch #4 | 33 km/h G1 | Strecke 875 m | Bester #1 625 m | Schalten Netz/Regel 0/4 | FPS 79
+22:13:15 Versuch #5 | 79 km/h G0 | Strecke 0 m | Bester #4 1415 m | Schalten Netz/Regel 0/0 | FPS 44
+22:13:45 PROBLEM: APEX ist aus (gestoppt)
+22:14:45 OK wieder: aus
+22:14:45 Versuch #3 | 30 km/h G1 | Strecke 27 m | Bester #1 0 m | Schalten Netz/Regel 0/0 | FPS 53
+22:15:16 Versuch #6 | 60 km/h G2 | Strecke 158 m | Bester #3 50 m | Schalten Netz/Regel 0/1 | FPS 57
+22:15:46 Versuch #1 | 29 km/h G2 | Strecke 149 m | Bester #- - m | Schalten Netz/Regel 0/2 | FPS 89
+22:16:16 Versuch #3 | 30 km/h G1 | Strecke 12 m | Bester #1 214 m | Schalten Netz/Regel 0/0 | FPS 51
+22:16:46 Versuch #5 | 30 km/h G2 | Strecke 221 m | Bester #1 214 m | Schalten Netz/Regel 0/1 | FPS 25
+22:17:17 Versuch #11 | 13 km/h G0 | Strecke 0 m | Bester #5 251 m | Schalten Netz/Regel 0/0 | FPS 86
+22:17:47 Versuch #12 | 50 km/h G1 | Strecke 101 m | Bester #11 257 m | Schalten Netz/Regel 0/0 | FPS 90
+22:18:17 Versuch #12 | 44 km/h G2 | Strecke 632 m | Bester #11 257 m | Schalten Netz/Regel 0/3 | FPS 83
+22:18:48 Versuch #12 | 15 km/h G1 | Strecke 1052 m | Bester #11 257 m | Schalten Netz/Regel 0/4 | FPS 83
+22:19:18 Versuch #12 | 25 km/h G1 | Strecke 1754 m | Bester #11 257 m | Schalten Netz/Regel 0/8 | FPS 31
+22:19:48 Versuch #14 | 31 km/h G2 | Strecke 57 m | Bester #12 2140 m | Schalten Netz/Regel 0/1 | FPS 37
+22:20:18 Versuch #17 | 26 km/h G0 | Strecke 0 m | Bester #12 2140 m | Schalten Netz/Regel 0/0 | FPS 80
+22:21:20 Versuch #6 | 29 km/h G2 | Strecke 197 m | Bester #3 251 m | Modell apex_v293 | FPS 19
+22:21:50 Versuch #11 | 64 km/h G2 | Strecke 316 m | Bester #6 252 m | Modell apex_v294 | FPS 37
+22:22:21 Versuch #11 | 62 km/h G2 | Strecke 1166 m | Bester #6 252 m | Modell apex_v294 | FPS 45
+22:22:51 Versuch #11 | 56 km/h G1 | Strecke 2030 m | Bester #6 252 m | Modell apex_v294 | FPS 43
+22:23:21 Versuch #16 | 48 km/h G0 | Strecke 0 m | Bester #11 2177 m | Modell apex_v294 | FPS 8
+22:23:21 PROBLEM: FPS nur 8
+22:23:52 Versuch #22 | 31 km/h G2 | Strecke 206 m | Bester #11 2177 m | Modell apex_v294 | FPS 43
+22:23:52 OK wieder: fps
+22:24:22 Versuch #26 | 22 km/h G1 | Strecke 182 m | Bester #11 2177 m | Modell apex_v294 | FPS 38
+22:24:52 Versuch #30 | 30 km/h G2 | Strecke 202 m | Bester #11 2177 m | Modell apex_v295 | FPS 34
+22:25:22 Versuch #30 | 10 km/h G1 | Strecke 937 m | Bester #11 2177 m | Modell apex_v295 | FPS 46

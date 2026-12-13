@@ -1,1 +1,1 @@
-{"ahead": [5, 10, 15, 20, 30, 40, 50, 65, 80, 100, 125, 150], "gears": [-1, 0, 1, 2, 3, 4, 5, 6], "version": 2, "outputs": ["steer", "throttle", "brake", "clutch", "shift_down", "shift_hold", "shift_up"]}
+{"ahead": [5, 10, 15, 20, 30, 40, 50, 65, 80, 100, 125, 150], "gears": [-1, 0, 1, 2, 3, 4, 5, 6], "version": 3, "outputs": ["steer", "throttle", "brake", "clutch", "shift_down", "shift_hold", "shift_up"], "extra": ["rays16 (0..1 = 0..50m)", "cars3 x (ex/50, ey/20, closing/20)", "prev st,th,br"], "n_inputs": 68}

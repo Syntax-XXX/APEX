@@ -66,7 +66,7 @@ end
 
 local function forward(x)
   local h = {}
-  for i = 1, #x do h[i] = (x[i] - NET.mu[i]) / NET.sd[i] end
+  for i = 1, #NET.mu do h[i] = clamp(((x[i] or 0) - NET.mu[i]) / NET.sd[i], -10, 10) end
   ACT[0] = h
   local L = #NET.layers
   for li = 1, L do
@@ -248,6 +248,41 @@ local function features(pos, fx, fy, vel, yaw)
   f[#f + 1] = lat / 5
   f[#f + 1] = math.atan2(road[4], road[3])
   f[#f + 1] = rad[idx] / 5
+  -- v3: 16 Fuehler (Abstand zu Waenden/Leitplanken, 0..1 = 0..50 m)
+  local o = pos + vec3(0, 0, 0.6)
+  O.rays = O.rays or {}
+  for i = 0, 15 do
+    local a = i * math.pi / 8
+    local ca, sa = math.cos(a), math.sin(a)
+    local dir = vec3(fx * ca - fy * sa, fx * sa + fy * ca, 0)
+    local dist = castRayStatic(o, dir, 50) or 50
+    O.rays[i + 1] = dist
+    f[#f + 1] = math.min(dist, 50) / 50
+  end
+  -- v3: 3 naechste Autos (vorne/seitlich, Ego-Koordinaten + Annaeherung)
+  local cars = {}
+  local myId = veh:getID()
+  for i = 0, be:getObjectCount() - 1 do
+    local ob = be:getObject(i)
+    if ob and ob:getID() ~= myId then
+      local op = V(ob:getPosition())
+      local ex2, ey2 = toEgo(op - pos, fx, fy)
+      local dd = math.sqrt(ex2 * ex2 + ey2 * ey2)
+      if dd < 60 and ex2 > -10 then
+        local ov = V(ob:getVelocity())
+        local closing = sp - (ov.x * fx + ov.y * fy)
+        cars[#cars + 1] = { d = dd, ex = ex2, ey = ey2, c = closing }
+      end
+    end
+  end
+  table.sort(cars, function(a, b) return a.d < b.d end)
+  for k = 1, 3 do
+    local c = cars[k]
+    if c then f[#f + 1] = c.ex / 50; f[#f + 1] = clamp(c.ey / 20, -1, 1); f[#f + 1] = clamp(c.c / 20, -2, 2)
+    else f[#f + 1] = 1; f[#f + 1] = 0; f[#f + 1] = 0 end
+  end
+  -- v3: Kurzzeitgedaechtnis = letzte ausgefuehrte Aktion
+  f[#f + 1] = O.prevSt or 0; f[#f + 1] = O.prevTh or 0; f[#f + 1] = O.prevBr or 0
   -- Kurve voraus (fuer Overlay): staerkster Querversatz-Winkel in 20..80 m
   local sharp = 0
   for k = 4, 9 do sharp = math.max(sharp, math.abs(math.atan2(road[2 * k], road[2 * k - 1]))) end
@@ -296,7 +331,7 @@ local function drawOverlay()
   im.SetNextWindowBgAlpha(0.72)
   im.SetNextWindowPos(im.ImVec2(20, 160), im.Cond_FirstUseEver)
   if im.Begin("APEX", nil, im.WindowFlags_AlwaysAutoResize + im.WindowFlags_NoFocusOnAppearing) then
-    im.TextColored(mode == "fahrt" and GREEN or YELLOW, mode == "fahrt" and "APEX FAEHRT" or "SCHATTEN: du faehrst, APEX rechnet mit")
+    im.TextColored(mode == "fahrt" and GREEN or YELLOW, mode == "fahrt" and (O.testMode and "APEX TEST (Echtzeit)" or string.format("APEX TRAINING  x%.1f Zeitraffer  |  Limit %d km/h", P.timeScale or 1, math.floor(P.maxKmh or 0))) or "SCHATTEN: du faehrst, APEX rechnet mit")
     im.TextColored(GREY, "Modell " .. modelName)
     im.Separator()
     im.Text(string.format("%5.0f km/h   Gang %s   %5.0f U/min", O.v or 0, tostring(E.gear or "-"), E.rpm or 0))
@@ -387,14 +422,34 @@ function pickGoodStarts(seed, n)
   end
   table.sort(cand, function(x, y) return x.k < y.k end)
   math.randomseed(1000 + seed)
+  -- Schwierige Stellen oefter ueben: Kandidaten 40-200 m vor/um letzte Unfallorte nach vorne sortieren
+  local hs = {}
+  local fh = io.open("apex/hotspots.csv", "r")
+  if fh then for line in fh:lines() do local x, y = line:match("^([%-%d%.]+),([%-%d%.]+)") if x then hs[#hs + 1] = { tonumber(x), tonumber(y) } end end fh:close() end
+  local hard = {}
+  if #hs > 0 then
+    local recent = {}
+    for i = math.max(1, #hs - 150), #hs do recent[#recent + 1] = hs[i] end
+    for ci = #cand, 1, -1 do
+      local c = cand[ci]
+      for _, h in ipairs(recent) do
+        local dx, dy = c.pos.x - h[1], c.pos.y - h[2]
+        local d2 = dx * dx + dy * dy
+        if d2 > 1600 and d2 < 40000 then table.insert(hard, table.remove(cand, ci)) break end
+      end
+    end
+  end
+  O.hardStarts = #hard
   local keys = {}
   for k in pairs(m.nodes) do keys[#keys + 1] = k end
   table.sort(keys)
   local out = {}
   local tries = 0
-  while #out < n and #cand > 0 and tries < 200 do
+  while #out < n and (#cand > 0 or #hard > 0) and tries < 200 do
+    if #cand == 0 then cand, hard = hard, {} end
     tries = tries + 1
-    local c = table.remove(cand, math.random(#cand))
+    local useHard = (#out % 2 == 0) and #hard > 0      -- jeder 2. Start an schwieriger Stelle
+    local c = useHard and table.remove(hard, math.random(#hard)) or table.remove(cand, math.random(#cand))
     -- Richtung = wohin eine echte Route von hier fuehrt (kein Wenden noetig)
     local p = map.getPath(c.k, keys[math.random(#keys)], 0.7)
     if p and #p > 6 then
@@ -423,9 +478,20 @@ local function checkNewModel()
   if name ~= "" and name ~= modelName and loadNet(name) then O.newModel = name; logOpen() end
   local fa = io.open("apex/assist.txt", "r")
   if fa then local x = tonumber(fa:read("*l") or ""); fa:close(); if x then P.assist = clamp(x, 0, 1) end end
+  local fk = io.open("apex/maxkmh.txt", "r")    -- Lehrplan: Tempolimit waechst mit dem Koennen
+  if fk then local x = tonumber(fk:read("*l") or ""); fk:close(); if x and P.laneKeep then P.maxKmh = clamp(x, 30, 200) end end
+  local ft = io.open("apex/timescale.txt", "r") -- Zeitraffer (nur Training)
+  if ft then local x = tonumber(ft:read("*l") or ""); ft:close(); if x then P.timeScale = clamp(x, 1, 4) end end
+  if P.learn and not O.testMode then be:setSimulationTimeScale(P.timeScale or 1) end
 end
 
 local function newAttempt(reason)
+  if P.learn and O.free and reason and veh and (reason == "Crash" or reason == "von der Strasse" or reason == "Ueberschlag"
+      or reason == "falsche Spur" or reason == "falsche Richtung") then
+    local hp = veh:getPosition()
+    local fh = io.open("apex/hotspots.csv", "a")
+    if fh then fh:write(string.format("%.1f,%.1f,%s\n", hp.x, hp.y, reason)); fh:close() end
+  end
   if P.learn then
     logLine(string.format("END,%d,%s,%.2f,%.1f,%s,%d", A.n, modelName, S.t or 0, S.prog or 0, reason or "", isEval and 1 or 0))
     if LOG then LOG:flush() end
@@ -578,6 +644,7 @@ function M.brain(on) showBrain = on ~= false return "Gehirn " .. tostring(showBr
 -- ---------- Hauptschleife ----------
 local lastSt, lastUserGear = 0, nil
 local function onUpdate(dtReal, dtSim)
+  M.simTotal = (M.simTotal or 0) + (dtSim or 0); M.realTotal = (M.realTotal or 0) + (dtReal or 0)
   if mode == "aus" then return end
   veh = be:getPlayerVehicle(0)
   if not veh then return end
@@ -815,6 +882,7 @@ local function onUpdate(dtReal, dtSim)
       O.shifting = SQ ~= nil
     end
     send(st, th, br, cl)
+    O.prevSt, O.prevTh, O.prevBr = st, th, br
     -- Fortschritt entlang der Runde / Route
     do
       local c = cum[idx]
@@ -935,10 +1003,38 @@ local function begin(newMode, opts)
   return "APEX " .. newMode .. " (" .. modelName .. "), Route " .. math.floor(cum[#cum]) .. " m"
 end
 
-function M.start(opts) return begin("fahrt", opts) end
+local function setAutopilot(on) local fa = io.open("apex/autopilot.txt", "w") if fa then fa:write(on and "an\n" or "aus\n") fa:close() end end
+function M.start(opts)
+  O.testMode = false
+  setAutopilot(true)
+  opts = opts or {}
+  if opts.learn == nil then opts.learn = true end
+  if opts.evalEvery == nil then opts.evalEvery = 3 end
+  local r = begin("fahrt", opts)
+  checkNewModel()
+  return r
+end
+-- Test: so wie Elias zuschaut - Echtzeit, kein Zufall, kein Protokoll, keine Modellwechsel
+function M.test(opts)
+  opts = opts or {}
+  local cf = io.open("apex/current.txt", "r")
+  local cur = cf and (cf:read("*l") or ""):gsub("%s", "") or "apex_v1"
+  if cf then cf:close() end
+  opts.model = opts.model or cur
+  if opts.free == nil then opts.free = true end
+  opts.learn = false
+  opts.evalEvery = 0
+  be:setSimulationTimeScale(1)
+  O.testMode = true
+  setAutopilot(false)
+  return begin("fahrt", opts) .. " [TEST: Echtzeit, ohne Zufall]"
+end
 function M.shadow(opts) return begin("schatten", opts) end
 function M.stop()
   if mode == "fahrt" and veh then send(0, 0, 1) end
+  be:setSimulationTimeScale(1)
+  O.testMode = false
+  if not M._keepAutopilot then setAutopilot(false) end
   mode = "aus"
   return "APEX gestoppt"
 end
@@ -954,6 +1050,7 @@ function M.stats()
   o.v, o.gear, o.lat, o.st, o.th, o.br, o.cl, o.rpm, o.launch = O.v, E.gear, O.lat, O.st, O.th, O.br, O.cl, E.rpm, O.launch
   return jsonEncode(o)
 end
+function M.rate() return string.format("%.3f %.3f", M.simTotal or 0, M.realTotal or 0) end
 function M._test(name, x) loadNet(name or "apex_v1") return jsonEncode(forward(x)) end
 
 M.onUpdate = onUpdate

@@ -30,7 +30,8 @@ HUMAN_SHARE = 0.3       # Anteil Elias-Daten am Gesamtgewicht (Anker gegen Verle
 MIN_SELF = 300          # erst trainieren, wenn genug eigene Fahrt da ist
 MIN_EVAL = 1            # Bewertungsversuche pro Modell vor Urteil
 EPOCHS = 3               # behutsam: nur kleine Schritte weg vom Champion
-NF = 40
+NF_BASE = 40
+NF = 68                 # v3: 40 Basis + 16 Fuehler + 3 Autos x3 + letzte Aktion x3
 
 def log(m):
     line = f"{datetime.datetime.now():%H:%M:%S} {m}"
@@ -53,6 +54,21 @@ class VNet(nn.Module):
         s.f = nn.Sequential(nn.Linear(n, 128), nn.ReLU(), nn.Linear(128, 64), nn.ReLU(), nn.Linear(64, 1))
     def forward(s, x): return s.f(x)[:, 0]
 
+PAD_EXTRA = [1.0] * 16 + [1.0, 0.0, 0.0] * 3   # freie Sicht, kein Auto
+
+def pad_row(feats, st, th, br):
+    """alte 40er-Zeile -> 68 (Fuehler frei, keine Autos, letzte Aktion ~ aktuelle)"""
+    return feats[:NF_BASE] + PAD_EXTRA + [st, th, br]
+
+def pad_feats(F, A):
+    """F (n,40), A (n,>=3: st,th,br) -> (n,68)"""
+    if F.shape[1] >= NF:
+        return F[:, :NF]
+    n = len(F)
+    extra = np.tile(np.array(PAD_EXTRA, dtype=np.float32), (n, 1))
+    prev = np.vstack([A[:1, :3], A[:-1, :3]]).astype(np.float32)   # vorherige Aktion
+    return np.hstack([F[:, :NF_BASE], extra, prev]).astype(np.float32)
+
 def load_state():
     if STATE.exists(): return json.load(open(STATE))
     return {"champion": "apex_v1", "champion_score": None, "candidate": None, "version": 1, "history": []}
@@ -69,10 +85,18 @@ def read_runs():
         cur = {}
         for line in open(fn):
             p = line.rstrip("\n").split(",")
-            if p[0] == "S" and len(p) == 12 + NF:
+            if p[0] == "S" and len(p) >= 12 + NF_BASE:
                 key = (p[1], p[2])
                 e = cur.setdefault(key, {"model": p[2], "eval": p[6] == "1", "rows": []})
-                e["rows"].append([float(x) for x in (p[3], p[4], p[5], p[7], p[8], p[9], p[10], p[11])] + [float(x) for x in p[12:]])
+                act = [float(x) for x in (p[3], p[4], p[5], p[7], p[8], p[9], p[10], p[11])]
+                feats = [float(x) for x in p[12:12 + NF]]
+                if len(feats) < NF:
+                    feats = pad_row(feats, act[3], act[4], act[5])
+                # beschaedigte Zeilen verwerfen (ein einziger Ausreisser laesst die Kritiker explodieren)
+                if not (-1.01 <= act[3] <= 1.01 and all(-0.01 <= a <= 1.01 for a in act[4:7]) and 0 <= act[7] <= 2
+                        and all(abs(x) < 1e4 for x in feats) and abs(act[1]) < 1e6):
+                    continue
+                e["rows"].append(act + feats)
             elif p[0] == "END" and len(p) >= 7:
                 key = (p[1], p[2])
                 e = cur.pop(key, None)
@@ -140,7 +164,7 @@ def train_round(st, eps):
     w_self = torch.exp(adv / BETA).clamp(max=W_MAX)
     # Elias-Daten als Anker
     d = np.load(ROOT / "data" / "dataset.npz")
-    Xh, Yh = norm(d["F"]), torch.tensor(d["T"], dtype=torch.float32, device=dev)
+    Xh, Yh = norm(pad_feats(d["F"], d["T"])), torch.tensor(d["T"], dtype=torch.float32, device=dev)
     w_h = torch.full((len(Xh),), float(w_self.sum()) * HUMAN_SHARE / (1 - HUMAN_SHARE) / len(Xh), device=dev)
     Ys = torch.tensor(A_s, dtype=torch.float32, device=dev)  # st th br cl shc
     X = torch.cat([Xs, Xh]); Y = torch.cat([Ys, Yh]); W = torch.cat([w_self, w_h])
@@ -264,6 +288,10 @@ def gen_cycle():
         best = max(cm, km)
         assist = float(np.clip(0.6 - 0.45 * min(best, 2114) / 2114, 0.15, 0.6))
         (GAME / "assist.txt").write_text(f"{assist:.2f}\n")
+        # Lehrplan: Tempolimit waechst mit dem Koennen (50 -> 110 km/h)
+        kmh = int(np.clip(50 + best / 40, 50, 110))
+        (GAME / "maxkmh.txt").write_text(f"{kmh}\n")
+        log(f"Lehrplan: Tempolimit jetzt {kmh} km/h")
         g["n"] += 1
         g.update(phase="champ", champ=[], cand=[], candidate=None)
         (GAME / "gen.txt").write_text(f"{g['n']}\n")   # neue Startpunkte fuer die neue Generation

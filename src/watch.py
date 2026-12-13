@@ -1,16 +1,31 @@
 #!/usr/bin/env python3
-"""APEX-Waechter: prueft alle 30 s Spiel + APEX, schreibt Log, meldet Probleme mit 'PROBLEM:'."""
+"""APEX-Waechter: prueft alle 30 s Spiel + APEX, schreibt Log, meldet Probleme mit 'PROBLEM:'.
+Selbstheilung (nur wenn apex/autopilot.txt = "an", also im Training - nicht bei Elias' Tests):
+  - APEX haengt 60 s          -> APEX neu starten
+  - APEX ist aus              -> Training starten
+  - BeamNG abgestuerzt/haengt -> BeamNG neu starten, West Coast + RX-7 laden, APEX starten
+"""
 import json, time, subprocess, datetime, os
 B = ["python3", "/mnt/daten/beamng-ai/tools/bmcp.py"]
 LOG = "/mnt/daten/beamng-ai/logs/watch.log"
+GAME = "/home/elias/.local/share/BeamNG/BeamNG.drive/current/apex"
 INTERVAL = 30
+LEVEL = "levels/west_coast_usa/main.level.json"
+CAR, CFG = "rx7", "vehicles/rx7/spirit-r_M.pc"
+MAX_GAME_RESTARTS = 6           # pro Waechter-Lauf (Schutz vor Endlosschleife)
 
-def call(tool, args="{}"):
+
+def call(tool, args="{}", timeout=25):
     try:
-        r = subprocess.run(B + [tool, args, "200000"], capture_output=True, text=True, timeout=25)
+        r = subprocess.run(B + [tool, args, "200000"], capture_output=True, text=True, timeout=timeout)
         return r.stdout.strip()
     except subprocess.TimeoutExpired:
         return None
+
+
+def lua(code, timeout=25):
+    return call("run_lua", json.dumps({"code": code}), timeout)
+
 
 def log(msg):
     line = f"{datetime.datetime.now():%H:%M:%S} {msg}"
@@ -18,37 +33,112 @@ def log(msg):
     with open(LOG, "a") as f:
         f.write(line + "\n")
 
-last = {"attempt": None, "dist": None, "t": None}
+
+def autopilot():
+    try:
+        return open(f"{GAME}/autopilot.txt").read().strip() == "an"
+    except Exception:
+        return False
+
+
+def game_running():
+    return bool(subprocess.run(["pgrep", "-f", "BeamNG.drive.x64"], capture_output=True).stdout)
+
+
+def start_training():
+    call("load_extension", json.dumps({"name": "apex"}))
+    time.sleep(1)
+    return lua("return apex.start({free=true})")
+
+
+def restart_game(reason):
+    log(f"BEAMNG-NEUSTART ({reason})")
+    if game_running():
+        subprocess.run(["pkill", "-9", "-f", "BeamNG.drive.x64"])
+        time.sleep(10)
+    env = dict(os.environ, DISPLAY=os.environ.get("DISPLAY", ":0"))
+    subprocess.Popen(["steam", "steam://rungameid/284160"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    t0 = time.time()
+    while time.time() - t0 < 420:                      # bis 7 min auf MCP warten
+        time.sleep(10)
+        if game_running() and lua("return 1", 10) is not None:
+            break
+    else:
+        log("PROBLEM: BeamNG startet nicht (kein MCP nach 7 min)")
+        return False
+    time.sleep(20)
+    lua(f'freeroam_freeroam.startFreeroam("{LEVEL}") return 1', 30)
+    t0 = time.time()
+    while time.time() - t0 < 300:
+        time.sleep(10)
+        r = lua("local v=be:getPlayerVehicle(0) return tostring(getCurrentLevelIdentifier())..' '..tostring(v and v.JBeam)", 15)
+        if r and "west_coast_usa" in r and "nil" not in r:
+            break
+    else:
+        log("PROBLEM: Map laedt nicht")
+        return False
+    time.sleep(10)
+    lua(f'core_vehicles.replaceVehicle("{CAR}", {{config="{CFG}"}}) return 1', 30)
+    time.sleep(15)
+    r = start_training()
+    log(f"BeamNG wieder da, Training gestartet: {r}")
+    return True
+
+
+last = {"attempt": None, "dist": None, "stuck": 0}
 attempt_times = []
 warned = set()
+hang = 0
+gone = 0
+game_restarts = 0
+
+
 def problem(key, msg):
     if key not in warned:
         warned.add(key)
         log("PROBLEM: " + msg)
+
+
 def ok(key):
     if key in warned:
         warned.discard(key)
         log(f"OK wieder: {key}")
 
+
 while True:
     try:
-        if not subprocess.run(["pgrep", "-f", "BeamNG.drive.x64"], capture_output=True).stdout:
+        ap = autopilot()
+        if not game_running():
+            gone += 1
             problem("spiel", "BeamNG laeuft nicht mehr (abgestuerzt oder beendet)")
+            if ap and gone >= 2 and game_restarts < MAX_GAME_RESTARTS:
+                game_restarts += 1
+                restart_game("abgestuerzt"); gone = 0
             time.sleep(INTERVAL); continue
+        gone = 0
         ok("spiel")
-        r = call("run_lua", json.dumps({"code": "return apex and apex.stats() or 'APEX nicht geladen'"}))
+        r = lua("return apex and apex.stats() or 'APEX nicht geladen'")
         if r is None:
+            hang += 1
             problem("haengt", "Spiel antwortet nicht (MCP-Timeout) - laedt es gerade oder haengt es?")
+            if ap and hang >= 8 and game_restarts < MAX_GAME_RESTARTS:   # ~4 min keine Antwort
+                game_restarts += 1
+                restart_game("haengt"); hang = 0
             time.sleep(INTERVAL); continue
+        hang = 0
         ok("haengt")
         try:
             d = json.loads(r)
         except Exception:
             problem("apex", f"APEX-Status unlesbar: {r[:120]}")
+            if ap and "nicht geladen" in r:
+                log(f"AUTO-START APEX: {start_training()}")
             time.sleep(INTERVAL); continue
         ok("apex")
         if d.get("mode") == "aus":
             problem("aus", "APEX ist aus (gestoppt)")
+            if ap:
+                log(f"AUTO-START APEX: {start_training()}")
             time.sleep(INTERVAL); continue
         ok("aus")
         perf = call("get_performance_metrics")
@@ -62,29 +152,25 @@ while True:
         att, dist = d.get("attempt"), d.get("dist", 0)
         best = d.get("best") or {}
         log(f"Versuch #{att} | {d.get('v') or 0:.0f} km/h G{d.get('gear')} | Strecke {dist:.0f} m | "
-            f"Bester #{best.get('nr','-')} {best.get('strecke','-')} m | Schalten Netz/Regel {d.get('netShifts',0)}/{d.get('ruleShifts',0)} | FPS {fps}")
-        # Pruefungen
+            f"Bester #{best.get('nr','-')} {best.get('strecke','-')} m | Modell {d.get('model')} | FPS {fps}")
         if last["attempt"] == att and last["dist"] is not None and dist - last["dist"] < 5:
             problem("steht", f"Versuch #{att} kommt seit {INTERVAL}s nicht vorwaerts ({dist:.0f} m)")
-            last["stuck"] = last.get("stuck", 0) + 1
-            if last["stuck"] >= 2:   # ~60 s eingefroren -> APEX automatisch neu starten
-                cur = open("/home/elias/.local/share/BeamNG/BeamNG.drive/current/apex/current.txt").read().strip()
-                call("run_lua", json.dumps({"code": "return apex.stop()"}))
-                time.sleep(1)
-                r2 = call("run_lua", json.dumps({"code": f"return apex.start({{model='{cur}', free=true}})"}))
-                log(f"AUTO-NEUSTART von APEX: {r2}")
+            last["stuck"] += 1
+            if ap and last["stuck"] >= 2:
+                lua("return apex.stop()"); time.sleep(1)
+                log(f"AUTO-NEUSTART von APEX: {lua('return apex.start({free=true})')}")
                 last["stuck"] = 0
         else:
             ok("steht"); last["stuck"] = 0
         if att != last["attempt"]:
             attempt_times.append(time.time())
         attempt_times[:] = [t for t in attempt_times if time.time() - t < 120]
-        if len(attempt_times) >= 6:
+        if len(attempt_times) >= 12:
             problem("crashschleife", f"{len(attempt_times)} Neustarts in 2 min - crasht staendig")
         else:
             ok("crashschleife")
         if fps is not None and fps < 12:
-            problem("fps", f"FPS nur {fps} (Limit 30)")
+            problem("fps", f"FPS nur {fps}")
         else:
             ok("fps")
         last.update(attempt=att, dist=dist)
