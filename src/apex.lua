@@ -1,0 +1,413 @@
+-- APEX: KI-Fahrer (neuronales Netz aus /mnt/daten/beamng-ai). Laeuft im GE-Lua jeden Frame.
+-- apex.start({model="apex_v1"})   -> APEX faehrt
+-- apex.shadow({model="apex_v1"})  -> Du faehrst, APEX rechnet mit und vergleicht (Overlay: richtig/falsch)
+-- apex.stop() / apex.stats() / apex.overlay(true|false)
+-- Features MUESSEN exakt wie src/prep.py berechnet werden (Version 1).
+local M = {}
+local im = ui_imgui
+
+local NET, spec, modelName = nil, nil, "-"
+local mode = "aus"          -- "fahrt" | "schatten" | "aus"
+local veh = nil
+local path, rad, cum = {}, {}, {}
+local idx = 1
+local E = {}
+local lastDir, lastShift = nil, -10
+local S = {}
+local offT, stuckT, clock = 0, 0, 0
+local showOverlay = true
+local O = {}                -- Werte fuer Overlay
+local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
+            maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1500, restartOnCrash = true }
+local startPose = nil          -- {pos, rot} beim Start -> Neustartpunkt
+local A = { n = 0, list = {}, best = nil }  -- Versuche
+
+local VEH_QUERY = [[
+local e = electrics.values
+obj:queueGameEngineLua(string.format("apex.e(%d,%.1f,%.4f,%.4f,%.4f,%.4f,%.4f)", e.gearIndex or 0, e.rpm or 0, e.engineLoad or 0,
+  e.steering_input or 0, e.throttle_input or 0, e.brake_input or 0, e.clutch_input or 0))
+]]
+function M.e(g, rpm, load, st, th, br, cl) E.gear, E.rpm, E.load, E.st, E.th, E.br, E.cl = g, rpm, load, st, th, br, cl end
+
+local function clamp(x, a, b) return math.max(a, math.min(b, x)) end
+local function V(x) return vec3(x.x, x.y, x.z) end
+
+-- ---------- Netz ----------
+local function loadNet(name)
+  local d = jsonReadFile("apex/" .. name .. ".json")
+  if not d then return false end
+  NET, spec, modelName = d, d.spec, name
+  return true
+end
+
+local function forward(x)
+  local h = {}
+  for i = 1, #x do h[i] = (x[i] - NET.mu[i]) / NET.sd[i] end
+  local L = #NET.layers
+  for li = 1, L do
+    local W, b = NET.layers[li].W, NET.layers[li].b
+    local o = {}
+    for r = 1, #W do
+      local row, s = W[r], b[r]
+      for c = 1, #row do s = s + row[c] * h[c] end
+      if li < L and s < 0 then s = 0 end
+      o[r] = s
+    end
+    h = o
+  end
+  return h
+end
+
+-- ---------- Route (Mittellinie, ohne Spurversatz – wie Training) ----------
+local function planRoute()
+  local m = map.getMap()
+  local pos, dir = V(veh:getPosition()), V(veh:getDirectionVector())
+  local n1, n2 = map.findBestRoad(pos, dir)
+  if not n1 then n1, n2 = map.findClosestRoad(pos) end
+  if not n1 then return false end
+  local start = n1
+  if n2 and (m.nodes[n2].pos - pos):dot(dir) > (m.nodes[n1].pos - pos):dot(dir) then start = n2 end
+  local keys = {}
+  for k, nd in pairs(m.nodes) do if (nd.pos - pos):length() > P.minDist then keys[#keys + 1] = k end end
+  if #keys == 0 then for k in pairs(m.nodes) do keys[#keys + 1] = k end end
+  local best
+  for _ = 1, 10 do
+    local p = map.getPath(start, keys[math.random(#keys)], 0.7)
+    if p and #p > 5 then best = p break end
+  end
+  if not best then return false end
+  local raw, rr = {}, {}
+  for _, k in ipairs(best) do
+    local np = V(m.nodes[k].pos)
+    if #raw > 0 or (np - pos):dot(dir) > -5 then raw[#raw + 1] = np; rr[#rr + 1] = m.nodes[k].radius or 3 end
+  end
+  if #raw < 2 then return false end
+  path, rad, cum = {}, {}, {}
+  for i = 1, #raw - 1 do
+    local a, b = raw[i], raw[i + 1]
+    local n = math.max(1, math.floor((b - a):length()))
+    for s = 0, n - 1 do
+      local t = s / n
+      path[#path + 1] = a + (b - a) * t
+      rad[#rad + 1] = rr[i] * (1 - t) + rr[i + 1] * t
+    end
+  end
+  path[#path + 1] = raw[#raw]; rad[#rad + 1] = rr[#rr]
+  cum[1] = 0
+  for i = 2, #path do cum[i] = cum[i - 1] + (path[i] - path[i - 1]):length() end
+  idx = 1
+  S.routes = (S.routes or 0) + 1
+  return true
+end
+
+local function closest(pos)
+  local best, bi = 1e18, idx
+  for i = math.max(1, idx - 10), math.min(#path, idx + 80) do
+    local d = (path[i] - pos):squaredLength()
+    if d < best then best, bi = d, i end
+  end
+  return bi, math.sqrt(best)
+end
+
+local function atDist(d)
+  local target = cum[idx] + d
+  for i = idx, #path do if cum[i] >= target then return path[i] end end
+  return path[#path]
+end
+
+local function toEgo(d, fx, fy) return d.x * fx + d.y * fy, -d.x * fy + d.y * fx end
+
+-- ---------- Features (wie prep.py) ----------
+local function features(pos, fx, fy, vel, yaw)
+  local sp = vel:length()
+  local _, vlat = toEgo(vel, fx, fy)
+  local f = { sp / 30, vlat / 5, yaw, (E.rpm or 0) / 1000, E.load or 0 }
+  for _, g in ipairs(spec.gears) do f[#f + 1] = (E.gear == g) and 1 or 0 end
+  local road = {}
+  for _, d in ipairs(spec.ahead) do
+    local c = atDist(d)
+    local ex, ey = toEgo(c - pos, fx, fy)
+    road[#road + 1] = ex; road[#road + 1] = ey
+    f[#f + 1] = ex / 50; f[#f + 1] = ey / 50
+  end
+  local _, lat = toEgo(path[idx] - pos, fx, fy)
+  f[#f + 1] = lat / 5
+  f[#f + 1] = math.atan2(road[4], road[3])
+  f[#f + 1] = rad[idx] / 5
+  -- Kurve voraus (fuer Overlay): staerkster Querversatz-Winkel in 20..80 m
+  local sharp = 0
+  for k = 4, 9 do sharp = math.max(sharp, math.abs(math.atan2(road[2 * k], road[2 * k - 1]))) end
+  O.curve = math.deg(sharp)
+  return f, lat
+end
+
+local function send(st, th, br, cl)
+  veh:queueLuaCommand(string.format(
+    "input.event('steering',%.4f,2) input.event('throttle',%.4f,2) input.event('brake',%.4f,2) input.event('clutch',%.4f,2) input.event('parkingbrake',0,2)",
+    st, th, br, cl or 0))
+end
+
+local function shiftTo(g)
+  veh:queueLuaCommand(string.format("controller.mainController.shiftToGearIndex(%d)", g))
+end
+
+-- Einigkeit (Schattenmodus): gleitender Anteil "richtig"
+local function agree(key, ok)
+  local a = S.agree or {}; S.agree = a
+  a[key] = (a[key] or 0.5) * 0.995 + (ok and 1 or 0) * 0.005
+end
+
+-- ---------- Overlay ----------
+local GREEN, YELLOW, RED, GREY, WHITE
+local function col(v, good, warn) -- v klein = gut
+  if v <= good then return GREEN elseif v <= warn then return YELLOW end
+  return RED
+end
+local function bar(label, val, minv, maxv, c)
+  im.TextColored(c or WHITE, string.format("%-8s", label))
+  im.SameLine()
+  im.ProgressBar(clamp((val - minv) / (maxv - minv), 0, 1), im.ImVec2(150, 13), string.format("%+.2f", val))
+end
+local SHN = { [-1] = "RUNTER", [0] = "halten", [1] = "HOCH" }
+
+local function drawOverlay()
+  if not showOverlay or mode == "aus" or not im then return end
+  GREEN = GREEN or im.ImVec4(0.3, 1, 0.4, 1); YELLOW = YELLOW or im.ImVec4(1, 0.85, 0.2, 1)
+  RED = RED or im.ImVec4(1, 0.3, 0.3, 1); GREY = GREY or im.ImVec4(0.7, 0.7, 0.7, 1); WHITE = WHITE or im.ImVec4(1, 1, 1, 1)
+  im.SetNextWindowBgAlpha(0.72)
+  im.SetNextWindowPos(im.ImVec2(20, 160), im.Cond_FirstUseEver)
+  if im.Begin("APEX", nil, im.WindowFlags_AlwaysAutoResize + im.WindowFlags_NoFocusOnAppearing) then
+    im.TextColored(mode == "fahrt" and GREEN or YELLOW, mode == "fahrt" and "APEX FAEHRT" or "SCHATTEN: du faehrst, APEX rechnet mit")
+    im.TextColored(GREY, "Modell " .. modelName)
+    im.Separator()
+    im.Text(string.format("%5.0f km/h   Gang %s   %5.0f U/min", O.v or 0, tostring(E.gear or "-"), E.rpm or 0))
+    im.TextColored(col(math.abs(O.lat or 0), 1.5, 4), string.format("Abstand Strassenmitte %+.1f m", O.lat or 0))
+    im.TextColored(col(O.curve or 0, 15, 35), string.format("Kurve voraus: %.0f Grad", O.curve or 0))
+    im.Separator()
+    if mode == "schatten" then
+      local dSt, dTh, dBr = math.abs(O.st - (E.st or 0)), math.abs(O.th - (E.th or 0)), math.abs(O.br - (E.br or 0))
+      im.Text("             APEX      Du")
+      bar("Lenkung", O.st, -1, 1, col(dSt, 0.1, 0.25)); im.SameLine(); im.Text(string.format("%+.2f", E.st or 0))
+      bar("Gas", O.th, 0, 1, col(dTh, 0.15, 0.35)); im.SameLine(); im.Text(string.format("%.2f", E.th or 0))
+      bar("Bremse", O.br, 0, 1, col(dBr, 0.15, 0.35)); im.SameLine(); im.Text(string.format("%.2f", E.br or 0))
+      bar("Kupplung", O.cl or 0, 0, 1, col(math.abs((O.cl or 0) - (E.cl or 0)), 0.2, 0.4)); im.SameLine(); im.Text(string.format("%.2f", E.cl or 0))
+      im.TextColored(O.shOk and GREEN or RED, string.format("Schalten  APEX %s / du %s", SHN[O.sh] or "-", SHN[O.userSh] or "-"))
+      im.Separator()
+      local a = S.agree or {}
+      local function pct(k) return math.floor((a[k] or 0) * 100) end
+      im.Text("Einigkeit (laufend):")
+      for _, k in ipairs({ "Lenkung", "Gas", "Bremse", "Kupplung", "Schalten" }) do
+        local p = pct(k)
+        im.TextColored(p >= 80 and GREEN or (p >= 60 and YELLOW or RED), string.format("  %-9s %3d %%", k, p))
+      end
+    else
+      bar("Lenkung", O.st or 0, -1, 1, WHITE)
+      bar("Gas", O.th or 0, 0, 1, GREEN)
+      bar("Bremse", O.br or 0, 0, 1, RED)
+      bar("Kupplung", O.cl or 0, 0, 1, YELLOW)
+      im.TextColored(O.sh ~= 0 and YELLOW or GREY, "Schalten: " .. (SHN[O.sh] or "-") .. (O.launch and "   [Anfahrhilfe]" or ""))
+    end
+    im.Separator()
+    if mode == "fahrt" then
+      im.TextColored(YELLOW, string.format("VERSUCH #%d", A.n))
+      if O.lastReason then im.SameLine(); im.TextColored(RED, "  (letzter: " .. O.lastReason .. ")") end
+      if A.best then im.TextColored(GREEN, string.format("Bester: #%d  %d m  %.0f s  max %d km/h", A.best.nr, A.best.strecke, A.best.zeit, A.best.vmax)) end
+      im.Text(string.format("Schalten: Netz %d / Regel %d %s", S.netShifts or 0, S.ruleShifts or 0, O.shiftBy and ("(zuletzt " .. O.shiftBy .. ")") or ""))
+      if (O.starting or 0) > 0 then im.TextColored(RED, "Motor wird gestartet ...") end
+    end
+    im.Text(string.format("Zeit %4.0f s  Strecke %.2f km  Schnitt %d km/h  Max %d", S.t or 0, (S.dist or 0) / 1000,
+      (S.t or 0) > 0 and math.floor((S.dist or 0) / S.t * 3.6) or 0, math.floor(S.vmax or 0)))
+    im.TextColored((S.crashes or 0) > 0 and RED or GREEN, string.format("Unfaelle %d   Abfluege %d   Schaltungen %d",
+      S.crashes or 0, S.offs or 0, S.shifts or 0))
+  end
+  im.End()
+end
+
+-- ---------- Versuche ----------
+local function attemptSummary(reason)
+  return { nr = A.n, grund = reason, zeit = math.floor((S.t or 0) * 10) / 10,
+           strecke = math.floor(S.dist or 0), vmax = math.floor(S.vmax or 0),
+           schnitt = (S.t or 0) > 0 and math.floor((S.dist or 0) / S.t * 3.6) or 0,
+           netzSchalt = S.netShifts or 0, regelSchalt = S.ruleShifts or 0 }
+end
+
+local function newAttempt(reason)
+  if A.n > 0 then
+    local r = attemptSummary(reason)
+    A.list[#A.list + 1] = r
+    if not A.best or r.strecke > A.best.strecke then A.best = r end
+  end
+  A.n = A.n + 1
+  S = { t = 0, dist = 0, vmax = 0, offs = 0, crashes = 0, shifts = 0, routes = 0, netShifts = 0, ruleShifts = 0 }
+  clock, lastShift, lastDir, lastSt = 0, -10, nil, 0
+  if startPose and veh then
+    veh:queueLuaCommand("obj:requestReset(RESET_PHYSICS)")
+    spawn.safeTeleport(veh, startPose.pos, startPose.rot)
+    veh:queueLuaCommand("controller.mainController.setGearboxMode('realistic') controller.mainController.shiftToGearIndex(0)")
+  end
+  S.lastDmg = nil
+  offT, stuckT = 0, 0
+  path, rad, cum, idx = {}, {}, {}, 1   -- Route erst nach dem Teleport neu planen
+  O.wait = 0
+end
+
+-- ---------- Hauptschleife ----------
+local lastSt, lastUserGear = 0, nil
+local function onUpdate(dtReal, dtSim)
+  if mode == "aus" then return end
+  veh = be:getPlayerVehicle(0)
+  if not veh then return end
+  veh:queueLuaCommand(VEH_QUERY)
+  drawOverlay()
+  local dt = dtSim or 0
+  if #path < 2 then
+    O.wait = (O.wait or 0) + dt
+    if O.wait > 0.8 then O.wait = 0; planRoute() end
+    if mode == "fahrt" then send(0, 0, 1, 1) end
+    return
+  end
+  if dt <= 0 then return end
+  clock = clock + dt
+  local pos, d = V(veh:getPosition()), V(veh:getDirectionVector())
+  local h = math.sqrt(d.x * d.x + d.y * d.y)
+  local fx, fy = d.x / h, d.y / h
+  local yaw = 0
+  if lastDir then
+    local da = math.atan2(fy, fx) - math.atan2(lastDir.y, lastDir.x)
+    if da > math.pi then da = da - 2 * math.pi elseif da < -math.pi then da = da + 2 * math.pi end
+    yaw = da / dt
+  end
+  lastDir = { x = fx, y = fy }
+  local vel = V(veh:getVelocity())
+  local v = vel:length()
+  local lat
+  idx, lat = closest(pos)
+  if cum[#cum] - cum[idx] < 170 or lat > 25 then
+    if not planRoute() then return end
+    idx, lat = closest(pos)
+  end
+  local f, latE = features(pos, fx, fy, vel, yaw)
+  local o = forward(f)
+  local st = math.tanh(o[1])
+  local th = 1 / (1 + math.exp(-o[2])) * P.thrScale
+  local br = 1 / (1 + math.exp(-o[3]))
+  local cl = 1 / (1 + math.exp(-o[4]))
+  local sh = (o[5] > o[6] and o[5] > o[7]) and -1 or ((o[7] > o[6] and o[7] > o[5]) and 1 or 0)
+  O.v, O.lat, O.sh, O.launch, O.cl = v * 3.6, latE, sh, false, cl
+
+  if mode == "fahrt" then
+    st = lastSt + clamp(st - lastSt, -P.steerRate * dt, P.steerRate * dt); lastSt = st
+    local gear = E.gear or 0
+    -- Notfall-Anfahrhilfe: nur wenn APEX > 3 s steht. Schleifende Kupplung nach Drehzahl.
+    if v < 1.0 then S.standT = (S.standT or 0) + dt else S.standT = 0 end
+    if v < 1.0 and gear <= 0 and clock - lastShift > 0.4 then shiftTo(1); lastShift = clock end
+    if (S.standT or 0) > 3 or (O.helping and v < P.launchSpeed) then
+      O.launch, O.helping = true, true
+      local rpm = E.rpm or 0
+      th, br = 0.5, 0
+      cl = clamp(1 - (rpm - 1800) / 1500, 0, 1) -- Kupplung kommt mit steigender Drehzahl
+      if gear ~= 1 and clock - lastShift > 0.3 then shiftTo(1); lastShift = clock end
+      sh = 0
+    else
+      O.helping = false
+    end
+    if O.launch then
+      -- nichts weiter
+    elseif sh ~= 0 and clock - lastShift > P.shiftCooldown then
+      local target = clamp(gear + sh, 1, 6)
+      if target ~= gear then shiftTo(target); S.shifts = S.shifts + 1; S.netShifts = S.netShifts + 1; O.shiftBy = "Netz" end
+      lastShift = clock
+    elseif (E.rpm or 0) > P.maxRpm * P.ruleShiftUp and gear >= 1 and gear < 6 and clock - lastShift > P.shiftCooldown then
+      shiftTo(gear + 1); S.shifts = S.shifts + 1; S.ruleShifts = S.ruleShifts + 1; O.shiftBy = "Regel"
+      lastShift = clock
+    end
+    -- Motor abgewuergt -> neu starten
+    if (E.rpm or 0) < 300 and clock > 0.5 then
+      O.starting = (O.starting or 0) + dt
+      if O.starting < 1.2 then veh:queueLuaCommand("controller.mainController.setStarter(true)")
+      else veh:queueLuaCommand("controller.mainController.setStarter(false)") O.starting = 0 end
+      cl = 1
+    else
+      if O.starting and O.starting > 0 then veh:queueLuaCommand("controller.mainController.setStarter(false)") end
+      O.starting = 0
+    end
+    send(st, th, br, cl)
+  else -- Schatten: vergleichen
+    local ug = E.gear
+    local userSh = 0
+    if lastUserGear and ug and ug ~= lastUserGear then userSh = ug > lastUserGear and 1 or -1; S.shifts = (S.shifts or 0) + 1 end
+    lastUserGear = ug
+    O.userSh = userSh
+    if v > 3 then
+      agree("Lenkung", math.abs(st - (E.st or 0)) < 0.12)
+      agree("Gas", math.abs(th - (E.th or 0)) < 0.2)
+      agree("Bremse", math.abs(br - (E.br or 0)) < 0.2)
+      agree("Kupplung", math.abs(cl - (E.cl or 0)) < 0.25)
+      O.shOk = (sh == userSh) or (sh == 0 and userSh == 0)
+      if sh ~= 0 or userSh ~= 0 then agree("Schalten", sh == userSh) end
+    end
+  end
+  O.st, O.th, O.br, O.cl = st, th, br, cl
+
+  -- Statistik / Sicherheit
+  S.t = clock; S.dist = (S.dist or 0) + v * dt
+  if v < 120 then S.vmax = math.max(S.vmax or 0, v * 3.6) end
+  local mo = map.objects[veh:getID()]
+  local dmg = mo and mo.damage or 0
+  local crashed = S.lastDmg and dmg - S.lastDmg > P.crashDamage
+  if crashed then S.crashes = (S.crashes or 0) + 1 end
+  S.lastDmg = dmg
+  if mode == "fahrt" and P.restartOnCrash and (crashed or offT > 1.5 or stuckT > 8) then
+    local why = crashed and "Crash" or (offT > 1.5 and "Abflug" or "festgesteckt")
+    newAttempt(why)
+    O.lastReason = why
+    return
+  end
+  if mode == "fahrt" then
+    if lat > 10 then offT = offT + dt else offT = 0 end
+    if v < 1 and th > 0.3 then stuckT = stuckT + dt else stuckT = 0 end
+    if offT > 1.5 or stuckT > 6 then
+      local i = clamp(idx + 5, 1, #path - 3)
+      spawn.safeTeleport(veh, path[i] + vec3(0, 0, 0.3), quatFromDir((path[i + 3] - path[i]):normalized(), vec3(0, 0, 1)))
+      S.offs = (S.offs or 0) + 1; offT, stuckT = 0, 0
+    end
+  end
+end
+
+local function begin(newMode, opts)
+  opts = opts or {}
+  for k, v in pairs(opts) do P[k] = v end
+  veh = be:getPlayerVehicle(0)
+  if not veh then return "kein Fahrzeug" end
+  if not loadNet(opts.model or modelName ~= "-" and modelName or "apex_v1") then return "Modell nicht gefunden" end
+  S, clock, lastShift, lastDir, lastSt, lastUserGear = { t = 0, dist = 0, vmax = 0, offs = 0, crashes = 0, shifts = 0, routes = 0 }, 0, -10, nil, 0, nil
+  if newMode == "fahrt" then veh:queueLuaCommand("ai.setMode('disabled') controller.mainController.setGearboxMode('realistic')") end
+  startPose = { pos = V(veh:getPosition()), rot = quat(veh:getRotation()) }
+  A = { n = 1, list = {}, best = nil }
+  S.netShifts, S.ruleShifts = 0, 0
+  if not planRoute() then return "keine Route" end
+  mode = newMode
+  return "APEX " .. newMode .. " (" .. modelName .. "), Route " .. math.floor(cum[#cum]) .. " m"
+end
+
+function M.start(opts) return begin("fahrt", opts) end
+function M.shadow(opts) return begin("schatten", opts) end
+function M.stop()
+  if mode == "fahrt" and veh then send(0, 0, 1) end
+  mode = "aus"
+  return "APEX gestoppt"
+end
+function M.overlay(on) showOverlay = on ~= false return "Overlay " .. tostring(showOverlay) end
+function M.set(opts) for k, v in pairs(opts or {}) do P[k] = v end return jsonEncode(P) end
+function M.stats()
+  local o = { mode = mode, model = modelName }
+  for k, v in pairs(S) do if type(v) == "number" then o[k] = math.floor(v * 100) / 100 elseif k == "agree" then o.agree = v end end
+  o.attempt, o.best, o.history = A.n, A.best, A.list
+  o.avgKmh = (S.t or 0) > 0 and math.floor((S.dist or 0) / S.t * 3.6) or 0
+  o.v, o.gear, o.lat, o.st, o.th, o.br, o.cl, o.rpm, o.launch = O.v, E.gear, O.lat, O.st, O.th, O.br, O.cl, E.rpm, O.launch
+  return jsonEncode(o)
+end
+function M._test(name, x) loadNet(name or "apex_v1") return jsonEncode(forward(x)) end
+
+M.onUpdate = onUpdate
+return M

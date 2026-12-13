@@ -1,1 +1,1 @@
-{"ahead": [5, 10, 15, 20, 30, 40, 50, 65, 80, 100, 125, 150], "gears": [-1, 0, 1, 2, 3, 4, 5, 6], "version": 1}
+{"ahead": [5, 10, 15, 20, 30, 40, 50, 65, 80, 100, 125, 150], "gears": [-1, 0, 1, 2, 3, 4, 5, 6], "version": 2, "outputs": ["steer", "throttle", "brake", "clutch", "shift_down", "shift_hold", "shift_up"]}

@@ -3,8 +3,8 @@
 Features (alles im Fahrzeug-Koordinatensystem, x = vorne, y = links):
   ego:  speed, v_lat, yawrate, rpm/1000, engine_load, gear one-hot (R,N,1..6)
   road: Mittellinie an AHEAD-Distanzen (x,y) + Abstand zur Mitte + Winkel zur Strasse + Strassenradius
-Ziele: steer, throttle, brake, shift (0=runter, 1=halten, 2=hoch innerhalb SHIFT_WIN s)
-Die gleiche Feature-Berechnung wird in hermesNet.lua nachgebaut (siehe FEATURE_SPEC).
+Ziele: steer, throttle, brake, clutch, shift (0=runter, 1=halten, 2=hoch innerhalb SHIFT_WIN s)
+Die gleiche Feature-Berechnung wird in apex.lua nachgebaut (siehe FEATURE_SPEC).
 """
 import json, sys, glob, math
 from pathlib import Path
@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 AHEAD = [5, 10, 15, 20, 30, 40, 50, 65, 80, 100, 125, 150]
 GEARS = [-1, 0, 1, 2, 3, 4, 5, 6]
 SHIFT_WIN = 0.25
-FEATURE_SPEC = {"ahead": AHEAD, "gears": GEARS, "version": 1}
+FEATURE_SPEC = {"ahead": AHEAD, "gears": GEARS, "version": 2, "outputs": ["steer", "throttle", "brake", "clutch", "shift_down", "shift_hold", "shift_up"]}
 
 
 def load_graph(path):
@@ -108,7 +108,8 @@ def process(csv_path, graph_path):
     gear = df["gear"].to_numpy()
     feats, targs, keep = [], [], []
     for i in range(n):
-        if bad[i] or df["speed"][i] < 0.5:
+        # Stillstand nur behalten, wenn angefahren wird (Gas oder Kupplung aktiv)
+        if bad[i] or (df["speed"][i] < 0.5 and df["throttle_in"][i] < 0.1 and df["clutch_in"][i] < 0.1):
             continue
         fx, fy = df["dx"][i], df["dy"][i]
         h = math.hypot(fx, fy); fx, fy = fx / h, fy / h
@@ -143,7 +144,7 @@ def process(csv_path, graph_path):
             if gear[k] != gear[i]:
                 sh = 2 if gear[k] > gear[i] else 0
                 break
-        targs.append([df["steer_in"][i], df["throttle_in"][i], df["brake_in"][i], sh])
+        targs.append([df["steer_in"][i], df["throttle_in"][i], df["brake_in"][i], df["clutch_in"][i], sh])
         keep.append(i)
     F, T = np.array(feats, np.float32), np.array(targs, np.float32)
     return F, T, t[keep], df.loc[keep, "level"].iloc[0] if keep else ""
@@ -165,5 +166,5 @@ if __name__ == "__main__":
     F, T, G = np.concatenate(allF), np.concatenate(allT), np.concatenate(allG)
     np.savez_compressed(ROOT / "data" / "dataset.npz", F=F, T=T, G=G)
     json.dump(FEATURE_SPEC, open(ROOT / "data" / "feature_spec.json", "w"))
-    sh = np.bincount(T[:, 3].astype(int), minlength=3)
+    sh = np.bincount(T[:, 4].astype(int), minlength=3)
     print(f"gesamt {len(F)} Samples | Schalten runter/halten/hoch = {sh.tolist()}")

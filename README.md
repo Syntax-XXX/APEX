@@ -1,4 +1,4 @@
-# BeamNG-AI – eigener Fahrer, der aus Elias' Fahrten lernt
+# APEX – eigener KI-Fahrer fuer BeamNG, der aus Elias' Fahrten lernt
 
 Ziel: Ein kleines neuronales Netz faehrt BeamNG selbst (Lenkung, Gas, Bremse, **manuelles Schalten**),
 lernt zuerst aus Elias' Runden und wird danach auf derselben Strecke durch Selbsttraining immer schneller.
@@ -22,7 +22,7 @@ Spaeter: weitere Maps.
 2. **Referenzlinie** aus den Runden bauen (Mittelwert der schnellsten Runden) → Streckenfortschritt,
    Kurvenvorschau (Kruemmung der naechsten 20–200 m), Abstand zur Linie.
 3. **Imitation Learning**: Netz lernt Eingaben (Lenkung, Gas, Bremse) + Schalt-Entscheidung (hoch/halten/runter).
-4. **Im Spiel testen**: Netz faehrt ueber `hermesNet.lua`, Rundenzeit + Unfaelle messen.
+4. **Im Spiel testen**: Netz faehrt ueber `apex.lua`, Rundenzeit + Unfaelle messen.
 5. **Selbsttraining**: Reinforcement Learning ab dem Imitations-Netz (Belohnung = Fortschritt/Zeit, Strafe = Abflug/Schaden).
 6. **Weitere Maps**: Features sind streckenrelativ → uebertragbar.
 
