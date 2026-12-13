@@ -1,0 +1,167 @@
+"""APEX Dauer-Trainer (TD3+BC, off-policy) - die P100 rechnet ununterbrochen.
+
+- Replay-Speicher: ALLE eigenen Fahrten (apex/runs) als Uebergaenge (s, a, r, s', done), alle 60 s nachgeladen
+- Zwei Kritiker Q(s,a) lernen, was eine Aktion in einer Situation langfristig bringt
+- Der Fahrer (Actor) wird zu Aktionen mit hohem Q gezogen, bleibt aber nahe an echten Daten (BC-Term)
+  + Elias' Fahrten als Anker
+- Generationen bleiben: Champion 6 Versuche -> aktueller Dauer-Stand wird Herausforderer -> 6 Versuche -> Vergleich.
+  Verliert er, wird der Fahrer auf den Champion zurueckgesetzt (Kritiker behalten ihr Wissen).
+python src/dauertrain.py
+"""
+import sys, time, json, copy
+from pathlib import Path
+import numpy as np
+import torch, torch.nn as nn, torch.nn.functional as Fn
+
+sys.path.insert(0, str(Path(__file__).parent))
+sys.argv = [sys.argv[0], "--once"] + sys.argv[1:]
+import selftrain as S   # Netz, Export, Generationen-Logik, Log
+
+dev = S.dev
+NF = 40
+GAMMA = 0.97
+BATCH = 1024
+ALPHA = 2.5            # TD3+BC: Gewicht Q gegen Nachahmung
+HUMAN_W = 0.5          # Gewicht Elias-Daten im Actor
+POLICY_DELAY = 2
+TAU = 0.005
+RELOAD_S = 60
+LO = torch.tensor([-1, 0, 0, 0], device=dev, dtype=torch.float32)
+HI = torch.tensor([1, 1, 1, 1], device=dev, dtype=torch.float32)
+
+
+class Critic(nn.Module):
+    def __init__(s):
+        super().__init__()
+        mk = lambda: nn.Sequential(nn.Linear(NF + 4, 256), nn.ReLU(), nn.Linear(256, 256), nn.ReLU(), nn.Linear(256, 1))
+        s.q1, s.q2 = mk(), mk()
+    def forward(s, x, a):
+        z = torch.cat([x, a], 1)
+        return s.q1(z)[:, 0], s.q2(z)[:, 0]
+
+
+def act4(net, x):
+    st, th, br, cl, sh = net(x)
+    return torch.stack([st, th, br, cl], 1), sh
+
+
+def build_replay(mu, sd):
+    eps = S.read_runs()
+    X, A, R, X2, D, SH = [], [], [], [], [], []
+    for e in eps:
+        r = e["rows"]
+        if len(r) < 3:
+            continue
+        prog = r[:, 1]
+        rew = np.diff(prog, append=prog[-1])
+        lat = np.abs(r[:, 8 + 37] * 5)
+        dst = np.abs(np.diff(r[:, 3], prepend=r[0, 3]))
+        rew = rew - 0.08 * np.maximum(lat - 1.0, 0) - 1.5 * dst
+        pen = next((v for k, v in S.PENALTY.items() if e["reason"].startswith(k)), 0)
+        rew[-1] -= pen
+        if e["reason"].startswith("Runde"):
+            rew[-1] += 100
+        done = np.zeros(len(r)); done[-1] = 0 if e["reason"].startswith("keine Route") else 1
+        f = r[:, 8:]
+        X.append(f); X2.append(np.vstack([f[1:], f[-1:]])); A.append(r[:, 3:7]); R.append(rew); D.append(done); SH.append(r[:, 7])
+    if not X:
+        return None, len(eps)
+    cat = lambda L: np.concatenate(L).astype(np.float32)
+    norm = lambda f: torch.tensor((f - mu) / sd, dtype=torch.float32, device=dev)
+    X, X2 = cat(X), cat(X2)
+    return dict(x=norm(X), x2=norm(X2), a=torch.tensor(cat(A), device=dev), r=torch.tensor(cat(R), device=dev),
+                d=torch.tensor(cat(D), device=dev), sh=torch.tensor(cat(SH), device=dev).long()), len(eps)
+
+
+def main():
+    st = S.load_state()
+    ck = torch.load(S.ROOT / "models" / f"{st['champion']}.pt", weights_only=False)
+    mu, sd, H = ck["mu"], ck["sd"], ck["H"]
+    actor = S.Net(NF, H).to(dev); actor.load_state_dict(ck["state"])
+    actor_t = copy.deepcopy(actor)
+    critic = Critic().to(dev); critic_t = copy.deepcopy(critic)
+    oa = torch.optim.Adam(actor.parameters(), 3e-5)
+    oc = torch.optim.Adam(critic.parameters(), 3e-4)
+    hd = np.load(S.ROOT / "data" / "dataset.npz")
+    Xh = torch.tensor((hd["F"] - mu) / sd, dtype=torch.float32, device=dev)
+    Yh = torch.tensor(hd["T"], dtype=torch.float32, device=dev)
+    ce = nn.CrossEntropyLoss()
+
+    # Generationen-Logik von selftrain nutzen, Herausforderer = aktueller Dauer-Stand
+    def snapshot(stt, eps):
+        stt["version"] += 1
+        name = f"apex_v{stt['version']}"
+        torch.save({"state": actor.state_dict(), "mu": mu, "sd": sd, "H": H}, S.ROOT / "models" / f"{name}.pt")
+        actor.eval(); S.export(actor, mu, sd, name); actor.train()
+        S.log(f"Dauer-Stand nach {steps} Schritten -> Herausforderer {name} | Q-Fehler {lc_avg:.3f}")
+        return name
+    S.train_round = snapshot
+
+    S.log(f"APEX DAUER-TRAINER (TD3+BC) gestartet auf {dev}, Fahrer ab {st['champion']}")
+    rb, n_eps = build_replay(mu, sd)
+    last_reload, last_check, steps, lc_avg = time.time(), 0, 0, 0.0
+    seen_ends = S.count_ends()
+    t_rate, s_rate = time.time(), 0
+    while True:
+        # --- neue Daten / Generationen
+        if time.time() - last_check > 2:
+            last_check = time.time()
+            n = S.count_ends()
+            if n > seen_ends:
+                seen_ends = n
+                before = S.load_state()
+                S.gen_cycle()
+                after = S.load_state()
+                gb, ga = before.get("gen", {}), after.get("gen", {})
+                if gb.get("phase") == "cand" and ga.get("phase") == "champ" and after["champion"] == before["champion"]:
+                    # Herausforderer verloren -> Fahrer zurueck auf Champion
+                    c2 = torch.load(S.ROOT / "models" / f"{after['champion']}.pt", weights_only=False)
+                    actor.load_state_dict(c2["state"]); actor_t.load_state_dict(c2["state"])
+                    S.log(f"Fahrer zurueckgesetzt auf Champion {after['champion']} (Kritiker behalten Wissen)")
+        if time.time() - last_reload > RELOAD_S or rb is None:
+            last_reload = time.time()
+            rb, n_eps = build_replay(mu, sd)
+            if rb is None:
+                time.sleep(5); continue
+            S.log(f"Replay: {len(rb['x'])} Momente aus {n_eps} Versuchen | {s_rate:.0f} Schritte/s auf der P100")
+        # --- Kritiker-Schritt
+        N = len(rb["x"])
+        i = torch.randint(0, N, (BATCH,), device=dev)
+        x, a, r, x2, d = rb["x"][i], rb["a"][i], rb["r"][i], rb["x2"][i], rb["d"][i]
+        with torch.no_grad():
+            a2, _ = act4(actor_t, x2)
+            a2 = torch.max(torch.min(a2 + (0.1 * torch.randn_like(a2)).clamp(-0.25, 0.25), HI), LO)
+            q1t, q2t = critic_t(x2, a2)
+            y = r + GAMMA * (1 - d) * torch.min(q1t, q2t)
+        q1, q2 = critic(x, a)
+        lc = Fn.mse_loss(q1, y) + Fn.mse_loss(q2, y)
+        oc.zero_grad(); lc.backward(); oc.step()
+        lc_avg = 0.99 * lc_avg + 0.01 * lc.item()
+        # --- Fahrer-Schritt
+        if steps % POLICY_DELAY == 0:
+            pa, psh = act4(actor, x)
+            q = critic.q1(torch.cat([x, pa], 1))[:, 0]
+            lam = ALPHA / q.abs().mean().detach().clamp(min=1e-3)
+            w = torch.tensor([2.0, 1, 1, 1], device=dev)
+            bc = (((pa - a) ** 2) * w).mean()
+            j = torch.randint(0, len(Xh), (BATCH // 2,), device=dev)
+            ha, hsh = act4(actor, Xh[j])
+            hbc = (((ha - Yh[j, :4]) ** 2) * w).mean() + 0.3 * ce(hsh, Yh[j, 4].long())
+            la = -lam * q.mean() + bc + 0.3 * ce(psh, rb["sh"][i]) + HUMAN_W * hbc
+            oa.zero_grad(); la.backward(); oa.step()
+            with torch.no_grad():
+                for p, pt in zip(actor.parameters(), actor_t.parameters()): pt.mul_(1 - TAU).add_(TAU * p)
+                for p, pt in zip(critic.parameters(), critic_t.parameters()): pt.mul_(1 - TAU).add_(TAU * p)
+        steps += 1
+        if steps % 2000 == 0:
+            s_rate = 2000 / (time.time() - t_rate); t_rate = time.time()
+
+
+if __name__ == "__main__":
+    while True:
+        try:
+            main()
+        except Exception as ex:
+            import traceback
+            S.log(f"FEHLER: {ex!r} {traceback.format_exc()[-300:]}")
+            time.sleep(10)
