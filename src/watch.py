@@ -66,8 +66,16 @@ while True:
         # Pruefungen
         if last["attempt"] == att and last["dist"] is not None and dist - last["dist"] < 5:
             problem("steht", f"Versuch #{att} kommt seit {INTERVAL}s nicht vorwaerts ({dist:.0f} m)")
+            last["stuck"] = last.get("stuck", 0) + 1
+            if last["stuck"] >= 2:   # ~60 s eingefroren -> APEX automatisch neu starten
+                cur = open("/home/elias/.local/share/BeamNG/BeamNG.drive/current/apex/current.txt").read().strip()
+                call("run_lua", json.dumps({"code": "return apex.stop()"}))
+                time.sleep(1)
+                r2 = call("run_lua", json.dumps({"code": f"return apex.start({{model='{cur}', free=true}})"}))
+                log(f"AUTO-NEUSTART von APEX: {r2}")
+                last["stuck"] = 0
         else:
-            ok("steht")
+            ok("steht"); last["stuck"] = 0
         if att != last["attempt"]:
             attempt_times.append(time.time())
         attempt_times[:] = [t for t in attempt_times if time.time() - t < 120]
