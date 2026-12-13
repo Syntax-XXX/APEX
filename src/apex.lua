@@ -780,6 +780,8 @@ local function onUpdate(dtReal, dtSim)
       shiftTo(gear + 1); S.shifts = S.shifts + 1; S.ruleShifts = S.ruleShifts + 1; O.shiftBy = "Regel"
       lastShift = clock
     end
+    -- Abwuergeschutz: langsam + niedrige Drehzahl im Gang -> Kupplung treten (wie ein Mensch beim Bremsen)
+    if not O.launch and gear ~= 0 and (E.rpm or 9999) < 1100 and v < 5 and th < 0.3 then cl = 1 end
     -- Rueckwaerts-Manoever
     if O.rev then
       O.rev.t = O.rev.t + dt
