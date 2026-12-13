@@ -275,7 +275,7 @@ local function drawOverlay()
     end
     im.Separator()
     if mode == "fahrt" then
-      if O.free then im.TextColored(GREEN, string.format("FREIE FAHRT - Ziele erreicht: %d", math.max(0, (S.routes or 1) - 1)))
+      if O.free then im.TextColored(GREEN, string.format("FREIE FAHRT - Start %d/6 (Gen %d) - Ziele erreicht: %d", O.startSlot or 0, O.startGen or 0, math.max(0, (S.routes or 1) - 1)))
       else im.Text(string.format("Start bei %d %% der Runde", math.floor((O.startFrac or 0) * 100))) end
       im.TextColored(YELLOW, string.format("VERSUCH #%d  %s", A.n, isEval and "[BEWERTUNG - ohne Zufall]" or (P.learn and "[Lernen + Erkunden]" or "")))
       im.Text(string.format("Fortschritt %.0f m", S.prog or 0))
@@ -311,6 +311,36 @@ local function attemptSummary(reason)
            netzSchalt = S.netShifts or 0, regelSchalt = S.ruleShifts or 0 }
 end
 
+-- ---------- gute Startpunkte ----------
+local function linkList(nd) local l = {} for k in pairs(nd.links or {}) do l[#l + 1] = k end return l end
+function pickGoodStarts(seed, n)
+  local m = map.getMap()
+  local cand = {}
+  for k, nd in pairs(m.nodes) do
+    local l = linkList(nd)
+    if #l == 2 and (nd.radius or 0) >= 4 then
+      local a, b = m.nodes[l[1]], m.nodes[l[2]]
+      if a and b and #linkList(a) == 2 and #linkList(b) == 2 then
+        local d1 = vec3(nd.pos.x - a.pos.x, nd.pos.y - a.pos.y, 0)
+        local d2 = vec3(b.pos.x - nd.pos.x, b.pos.y - nd.pos.y, 0)
+        if d1:length() > 3 and d2:length() > 3 and d1:normalized():dot(d2:normalized()) > 0.97 then  -- gerade
+          cand[#cand + 1] = { k = k, dir = d2:normalized(), pos = nd.pos }
+        end
+      end
+    end
+  end
+  table.sort(cand, function(x, y) return x.k < y.k end)
+  math.randomseed(1000 + seed)
+  local out = {}
+  for i = 1, math.min(n, #cand) do
+    local c = table.remove(cand, math.random(#cand))
+    if math.random() < 0.5 then c.dir = -c.dir end
+    out[#out + 1] = { pos = vec3(c.pos.x, c.pos.y, c.pos.z + 0.5), rot = quatFromDir(c.dir, vec3(0, 0, 1)) }
+  end
+  math.randomseed(os.time())
+  return out
+end
+
 local function checkNewModel()
   local fh = io.open("apex/current.txt", "r")
   if not fh then return end
@@ -344,24 +374,18 @@ local function newAttempt(reason)
     O.startFrac = frac
   end
   if O.free then
-    -- zufaelliger Start im Strassennetz, entlang der Strasse ausgerichtet
-    local m = map.getMap()
-    local keys = {}
-    for k, nd in pairs(m.nodes) do
-      if nd.links and (nd.radius or 0) >= 3 then
-        local c = 0
-        for _ in pairs(nd.links) do c = c + 1 end
-        if c == 2 then keys[#keys + 1] = k end   -- keine Kreuzung
-      end
+    -- feste, gute Startpunkte pro Generation (Champion + Herausforderer fahren dieselben)
+    local gen = 0
+    local fg = io.open("apex/gen.txt", "r")
+    if fg then gen = tonumber(fg:read("*l") or "") or 0; fg:close() end
+    if gen ~= O.startGen or not O.starts then
+      O.startGen = gen
+      O.starts = pickGoodStarts(gen, 6)
     end
-    if #keys > 0 then
-      local k = keys[math.random(#keys)]
-      local nd = m.nodes[k]
-      local nb = {}
-      for l in pairs(nd.links) do nb[#nb + 1] = l end
-      local o = m.nodes[nb[math.random(#nb)]]
-      local dir = vec3(o.pos.x - nd.pos.x, o.pos.y - nd.pos.y, 0):normalized()
-      startPose = { pos = vec3(nd.pos.x, nd.pos.y, nd.pos.z + 0.5), rot = quatFromDir(dir, vec3(0, 0, 1)) }
+    if #O.starts > 0 then
+      O.startSlot = (A.n % #O.starts) + 1
+      local st0 = O.starts[O.startSlot]
+      startPose = { pos = st0.pos, rot = st0.rot }
     end
   end
   if startPose and veh then

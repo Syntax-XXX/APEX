@@ -265,6 +265,7 @@ def gen_cycle():
         (GAME / "assist.txt").write_text(f"{assist:.2f}\n")
         g["n"] += 1
         g.update(phase="champ", champ=[], cand=[], candidate=None)
+        (GAME / "gen.txt").write_text(f"{g['n']}\n")   # neue Startpunkte fuer die neue Generation
         set_current(st["champion"])
         log(f"Generation {g['n']}: Champion {st['champion']} faehrt {GEN_RUNS} Versuche | Stuetzraeder {assist:.0%}")
     save_state(st)

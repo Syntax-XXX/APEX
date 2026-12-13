@@ -535,3 +535,21 @@
 21:34:23 AUTO-NEUSTART von APEX: APEX freie Fahrt: springe an zufaelligen Start
 21:34:53 Versuch #1 | 21 km/h G1 | Strecke 4 m | Bester #- - m | Schalten Netz/Regel 0/1 | FPS 25
 21:34:53 OK wieder: steht
+21:35:23 Versuch #5 | 74 km/h G2 | Strecke 193 m | Bester #1 26 m | Schalten Netz/Regel 0/3 | FPS 126
+21:35:54 Versuch #8 | 65 km/h G2 | Strecke 87 m | Bester #5 383 m | Schalten Netz/Regel 0/1 | FPS 140
+21:36:24 Versuch #11 | 57 km/h G0 | Strecke 0 m | Bester #5 383 m | Schalten Netz/Regel 0/0 | FPS 143
+21:36:54 Versuch #11 | 80 km/h G3 | Strecke 601 m | Bester #5 383 m | Schalten Netz/Regel 0/2 | FPS 25
+21:37:25 Versuch #11 | 88 km/h G3 | Strecke 1227 m | Bester #5 383 m | Schalten Netz/Regel 0/2 | FPS 104
+21:37:55 Versuch #11 | 78 km/h G3 | Strecke 1756 m | Bester #5 383 m | Schalten Netz/Regel 0/2 | FPS 30
+21:38:25 Versuch #13 | 81 km/h G2 | Strecke 139 m | Bester #11 2075 m | Schalten Netz/Regel 0/1 | FPS 22
+21:38:55 Versuch #13 | 64 km/h G2 | Strecke 661 m | Bester #11 2075 m | Schalten Netz/Regel 0/1 | FPS 144
+21:39:26 Versuch #14 | 3 km/h G1 | Strecke 5 m | Bester #11 2075 m | Schalten Netz/Regel 0/1 | FPS 25
+21:39:56 Versuch #15 | 55 km/h G2 | Strecke 272 m | Bester #11 2075 m | Schalten Netz/Regel 0/1 | FPS 135
+21:40:51 PROBLEM: Spiel antwortet nicht (MCP-Timeout) - laedt es gerade oder haengt es?
+21:42:16 OK wieder: haengt
+21:42:16 PROBLEM: APEX-Status unlesbar: APEX nicht geladen
+21:42:46 OK wieder: apex
+21:42:46 Versuch #1 | 128 km/h G4 | Strecke 378 m | Bester #- - m | Schalten Netz/Regel 0/3 | FPS 117
+21:43:17 Versuch #4 | 27 km/h G1 | Strecke 296 m | Bester #1 556 m | Schalten Netz/Regel 0/2 | FPS 63
+21:43:47 Versuch #5 | 83 km/h G3 | Strecke 459 m | Bester #1 556 m | Schalten Netz/Regel 0/2 | FPS 116
+21:44:17 Versuch #5 | 57 km/h G3 | Strecke 1152 m | Bester #1 556 m | Schalten Netz/Regel 0/2 | FPS 52
