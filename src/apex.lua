@@ -19,7 +19,7 @@ local showOverlay = true
 local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
             maxRpm = 8000, ruleShiftUp = 0.92, crashDamage = 1500, restartOnCrash = true,
-            slowKmh = 10, slowTime = 10, maxGearWear = 0.30, varyStart = true,
+            slowKmh = 10, slowTime = 10, maxGearWear = 0.30, varyStart = true, laneKeep = false, maxKmh = 999,
             learn = true, noiseSt = 0.04, noiseTh = 0.18, evalEvery = 3,
             assist = 0.5, steerSmooth = 0.3, ppGain = 1.3, yawDamp = 0.08, aLat = 8.0, aBrake = 7.0 }
 -- ---------- Lernprotokoll ----------
@@ -154,6 +154,18 @@ local function planRoute()
     end
   end
   path[#path + 1] = raw[#raw]; rad[#rad + 1] = rr[#rr]
+  if P.laneKeep then
+    -- rechte Fahrspur statt Mittellinie (Rechtsverkehr)
+    local sh = {}
+    for i = 1, #path do
+      local a, b = path[math.max(1, i - 2)], path[math.min(#path, i + 2)]
+      local d = vec3(b.x - a.x, b.y - a.y, 0)
+      if d:length() > 0.1 then d = d:normalized() else d = vec3(1, 0, 0) end
+      local off = (rad[i] >= 3.5) and math.min(rad[i] * 0.45, 2.2) or 0
+      sh[i] = path[i] + vec3(d.y, -d.x, 0) * off
+    end
+    path = sh
+  end
   cum[1] = 0
   for i = 2, #path do cum[i] = cum[i - 1] + (path[i] - path[i - 1]):length() end
   idx = 1
@@ -289,6 +301,7 @@ local function drawOverlay()
       if A.best then im.TextColored(GREEN, string.format("Bester: #%d  %d m  %.0f s  max %d km/h", A.best.nr, A.best.strecke, A.best.zeit, A.best.vmax)) end
       im.Text(string.format("Schalten: Netz %d / Regel %d %s", S.netShifts or 0, S.ruleShifts or 0, O.shiftBy and ("(zuletzt " .. O.shiftBy .. ")") or ""))
       im.Text(string.format("Stuetzraeder (Spurhalter): %d %%", math.floor(P.assist * 100)))
+      if O.lead then im.TextColored(YELLOW, string.format("Auto vor mir: %.0f m (naehert sich %.0f km/h)", O.lead.d, O.lead.c * 3.6)) end
       im.TextColored((O.v or 0) > (O.vlim or 999) and RED or GREEN, string.format("Kurven-Limit voraus: %.0f km/h%s", math.min(O.vlim or 0, 999), O.slide and "   RUTSCHT!" or ""))
       if (O.starting or 0) > 0 then im.TextColored(RED, "Motor wird gestartet ...") end
       local w = (E.wear or 0) * 100
@@ -331,11 +344,30 @@ function pickGoodStarts(seed, n)
   end
   table.sort(cand, function(x, y) return x.k < y.k end)
   math.randomseed(1000 + seed)
+  local keys = {}
+  for k in pairs(m.nodes) do keys[#keys + 1] = k end
+  table.sort(keys)
   local out = {}
-  for i = 1, math.min(n, #cand) do
+  local tries = 0
+  while #out < n and #cand > 0 and tries < 200 do
+    tries = tries + 1
     local c = table.remove(cand, math.random(#cand))
-    if math.random() < 0.5 then c.dir = -c.dir end
-    out[#out + 1] = { pos = vec3(c.pos.x, c.pos.y, c.pos.z + 0.5), rot = quatFromDir(c.dir, vec3(0, 0, 1)) }
+    -- Richtung = wohin eine echte Route von hier fuehrt (kein Wenden noetig)
+    local p = map.getPath(c.k, keys[math.random(#keys)], 0.7)
+    if p and #p > 6 then
+      local j = 2
+      while j < #p and (m.nodes[p[j]].pos - c.pos):length() < 12 do j = j + 1 end
+      local d = vec3(m.nodes[p[j]].pos.x - c.pos.x, m.nodes[p[j]].pos.y - c.pos.y, 0)
+      if d:length() > 1 then
+        d = d:normalized()
+        -- auf die rechte Spur versetzen
+        local r = m.nodes[c.k].radius or 4
+        local off = (r >= 3.5) and math.min(r * 0.45, 2.2) or 0
+        local right = vec3(d.y, -d.x, 0)
+        local ps = c.pos + right * off
+        out[#out + 1] = { pos = vec3(ps.x, ps.y, c.pos.z + 0.5), rot = quatFromDir(d, vec3(0, 0, 1)) }
+      end
+    end
   end
   math.randomseed(os.time())
   return out
@@ -545,7 +577,7 @@ local function onUpdate(dtReal, dtSim)
     end
     -- Kurven-Tempomat: sicheres Tempo aus Kruemmung voraus
     local vlim = 99
-    for d = 10, 90, 5 do
+    for d = 2, 90, 4 do
       local a1, a2, a3 = atDist(d), atDist(d + 6), atDist(d + 12)
       local h1 = math.atan2(a2.y - a1.y, a2.x - a1.x)
       local h2 = math.atan2(a3.y - a2.y, a3.x - a2.x)
@@ -553,9 +585,11 @@ local function onUpdate(dtReal, dtSim)
       if dh > 0.01 then
         local Rr = 6 / dh
         local vs = math.sqrt(P.aLat * Rr)
-        vlim = math.min(vlim, math.sqrt(vs * vs + 2 * P.aBrake * math.max(0, d - v * 0.3)))
+        vlim = math.min(vlim, math.sqrt(vs * vs + 2 * P.aBrake * math.max(0, d - v * 0.4)))
+        if P.laneKeep and dh > 0.5 and d < 45 then vlim = math.min(vlim, 7) end  -- Abzweig/Kreuzung: max ~25 km/h
       end
     end
+    vlim = math.min(vlim, P.maxKmh / 3.6)
     O.vlim = vlim * 3.6
     local w = math.max(P.assist, 0.35)
     if v > vlim then
@@ -564,6 +598,31 @@ local function onUpdate(dtReal, dtSim)
       S.assistBrakes = (S.assistBrakes or 0) + dt
     end
     if O.slide then th = th * (1 - w) end
+    -- Abstandshalter: Fahrzeug vor mir auf meiner Spur?
+    O.lead = nil
+    local myId = veh:getID()
+    for i = 0, be:getObjectCount() - 1 do
+      local o = be:getObject(i)
+      if o and o:getID() ~= myId then
+        local op = V(o:getPosition())
+        local ex2, ey2 = toEgo(op - pos, fx, fy)
+        if ex2 > 2 and ex2 < 80 and math.abs(ey2) < 2.6 then
+          local ov = V(o:getVelocity())
+          local closing = v - (ov.x * fx + ov.y * fy)          -- Annaeherung m/s
+          if not O.lead or ex2 < O.lead.d then O.lead = { d = ex2, c = closing } end
+        end
+      end
+    end
+    if O.lead then
+      local gap = O.lead.d - 6
+      local safe = math.max(4, v * 1.2)                             -- ~1,2 s Abstand
+      local need = O.lead.c > 0 and (O.lead.c * O.lead.c) / (2 * math.max(gap, 1)) or 0  -- noetige Verzoegerung
+      if gap < safe or need > 3 then
+        th = 0
+        br = math.max(br, clamp(need / 8 + (safe - gap) / safe * 0.5, 0.15, 1))
+        S.followBrakes = (S.followBrakes or 0) + dt
+      end
+    end
     -- Mindestgas bei niedrigem Tempo (ausser APEX will bremsen)
     if v < 8.3 and br < 0.2 and not O.launch then th = math.max(th, 0.4) end
     -- Runterschalten wenn Drehzahl zu tief
@@ -644,7 +703,8 @@ local function onUpdate(dtReal, dtSim)
     return
   end
   if mode == "fahrt" then
-    if lat > 10 then offT = offT + dt else offT = 0 end
+    local offLim = P.laneKeep and math.max(4, (rad[idx] or 4) + 1.5) or 10
+    if lat > offLim then offT = offT + dt else offT = 0 end
     if v < 1 and th > 0.3 then stuckT = stuckT + dt else stuckT = 0 end
     if offT > 1.5 or stuckT > 6 then
       local i = clamp(idx + 5, 1, #path - 3)
@@ -663,7 +723,8 @@ local function begin(newMode, opts)
   S, clock, lastShift, lastDir, lastSt, lastUserGear = { t = 0, dist = 0, vmax = 0, offs = 0, crashes = 0, shifts = 0, routes = 0 }, 0, -10, nil, 0, nil
   if newMode == "fahrt" then veh:queueLuaCommand("ai.setMode('disabled') controller.mainController.setGearboxMode('realistic')") end
   startPose = { pos = V(veh:getPosition()), rot = quat(veh:getRotation()) }
-  if opts.free then ROUTE, N = nil, 0; O.free = true else O.free = false end
+  if opts.free then ROUTE, N = nil, 0; O.free = true; P.laneKeep = true; P.maxKmh = opts.maxKmh or 100; P.aLat = 6.0
+  else O.free = false; P.laneKeep = false; P.maxKmh = 999 end
   if not opts.free and loadRoute() and newMode == "fahrt" then
     local p1 = ROUTE.points[1]
     local h = ROUTE.startHeading

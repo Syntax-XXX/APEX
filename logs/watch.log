@@ -553,3 +553,15 @@
 21:43:17 Versuch #4 | 27 km/h G1 | Strecke 296 m | Bester #1 556 m | Schalten Netz/Regel 0/2 | FPS 63
 21:43:47 Versuch #5 | 83 km/h G3 | Strecke 459 m | Bester #1 556 m | Schalten Netz/Regel 0/2 | FPS 116
 21:44:17 Versuch #5 | 57 km/h G3 | Strecke 1152 m | Bester #1 556 m | Schalten Netz/Regel 0/2 | FPS 52
+21:44:47 Versuch #5 | 64 km/h G2 | Strecke 1573 m | Bester #1 556 m | Schalten Netz/Regel 0/3 | FPS 98
+21:45:18 Versuch #8 | 0 km/h G1 | Strecke 100 m | Bester #5 1988 m | Schalten Netz/Regel 0/0 | FPS 64
+21:45:48 Versuch #9 | 90 km/h G2 | Strecke 281 m | Bester #5 1988 m | Schalten Netz/Regel 0/1 | FPS 102
+21:46:18 Versuch #9 | 61 km/h G3 | Strecke 890 m | Bester #5 1988 m | Schalten Netz/Regel 0/2 | FPS 118
+21:46:48 Versuch #9 | 55 km/h G2 | Strecke 1314 m | Bester #5 1988 m | Schalten Netz/Regel 0/5 | FPS 114
+21:47:28 Versuch #9 | 63 km/h G3 | Strecke 1807 m | Bester #5 1988 m | Schalten Netz/Regel 0/6 | FPS 6
+21:47:28 PROBLEM: FPS nur 6 (Limit 30)
+21:47:58 Versuch #2 | 21 km/h G0 | Strecke 0 m | Bester #1 37 m | Schalten Netz/Regel 0/0 | FPS 7
+21:48:28 Versuch #7 | 46 km/h G2 | Strecke 48 m | Bester #3 53 m | Schalten Netz/Regel 0/1 | FPS 67
+21:48:28 OK wieder: fps
+21:48:59 Versuch #7 | 31 km/h G1 | Strecke 375 m | Bester #3 53 m | Schalten Netz/Regel 0/2 | FPS 49
+21:49:29 Versuch #9 | 6 km/h G1 | Strecke 14 m | Bester #7 479 m | Schalten Netz/Regel 0/0 | FPS 80
