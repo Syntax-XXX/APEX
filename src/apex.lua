@@ -264,7 +264,8 @@ local function drawOverlay()
     end
     im.Separator()
     if mode == "fahrt" then
-      im.Text(string.format("Start bei %d %% der Runde", math.floor((O.startFrac or 0) * 100)))
+      if O.free then im.TextColored(GREEN, string.format("FREIE FAHRT - Ziele erreicht: %d", math.max(0, (S.routes or 1) - 1)))
+      else im.Text(string.format("Start bei %d %% der Runde", math.floor((O.startFrac or 0) * 100))) end
       im.TextColored(YELLOW, string.format("VERSUCH #%d  %s", A.n, isEval and "[BEWERTUNG - ohne Zufall]" or (P.learn and "[Lernen + Erkunden]" or "")))
       im.Text(string.format("Fortschritt %.0f m", S.prog or 0))
       if O.newModel then im.TextColored(GREEN, "Neues Modell geladen: " .. O.newModel) end
@@ -399,6 +400,7 @@ local function onUpdate(dtReal, dtSim)
     if lat > 25 then buildLoop(pos); idx, lat = closest(pos) end
   elseif cum[#cum] - cum[idx] < 170 or lat > 25 then
     if not planRoute() then return end
+    prevCum = nil; S.routes = (S.routes or 0)
     idx, lat = closest(pos)
   end
   local f, latE = features(pos, fx, fy, vel, yaw)
@@ -515,12 +517,12 @@ local function onUpdate(dtReal, dtSim)
       O.shifting = SQ ~= nil
     end
     send(st, th, br, cl)
-    -- Fortschritt entlang der Runde
-    if ROUTE then
+    -- Fortschritt entlang der Runde / Route
+    do
       local c = cum[idx]
       if prevCum then
         local dlt = c - prevCum
-        if dlt < -ROUTE.length / 2 then dlt = dlt + ROUTE.length end
+        if ROUTE and dlt < -ROUTE.length / 2 then dlt = dlt + ROUTE.length end
         if dlt > -5 and dlt < 30 then S.prog = (S.prog or 0) + dlt end
       end
       prevCum = c
@@ -595,7 +597,8 @@ local function begin(newMode, opts)
   S, clock, lastShift, lastDir, lastSt, lastUserGear = { t = 0, dist = 0, vmax = 0, offs = 0, crashes = 0, shifts = 0, routes = 0 }, 0, -10, nil, 0, nil
   if newMode == "fahrt" then veh:queueLuaCommand("ai.setMode('disabled') controller.mainController.setGearboxMode('realistic')") end
   startPose = { pos = V(veh:getPosition()), rot = quat(veh:getRotation()) }
-  if loadRoute() and newMode == "fahrt" then
+  if opts.free then ROUTE, N = nil, 0; O.free = true else O.free = false end
+  if not opts.free and loadRoute() and newMode == "fahrt" then
     local p1 = ROUTE.points[1]
     local h = ROUTE.startHeading
     local dir = vec3(h[1], h[2], 0):normalized()
