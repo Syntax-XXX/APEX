@@ -120,11 +120,12 @@ local function planRoute()
   local keys = {}
   for k, nd in pairs(m.nodes) do if (nd.pos - pos):length() > P.minDist then keys[#keys + 1] = k end end
   if #keys == 0 then for k in pairs(m.nodes) do keys[#keys + 1] = k end end
-  local best
+  local best, fallback
   local fwd = vec3(dir.x, dir.y, 0):normalized()
   for _ = 1, 30 do
     local p = map.getPath(start, keys[math.random(#keys)], 0.7)
     if p and #p > 5 then
+      fallback = fallback or p
       -- nur Routen, die nach vorne losgehen (max. 50 Grad Abweichung in den ersten ~20 m)
       local a0 = m.nodes[p[1]].pos
       local j = 2
@@ -133,6 +134,8 @@ local function planRoute()
       if d1:dot(fwd) > 0.64 then best = p break end
     end
   end
+  -- unterwegs (in Fahrt) lieber irgendeine Route als gar keine
+  if not best and veh and V(veh:getVelocity()):length() > 3 then best = fallback end
   if not best then return false end
   local raw, rr = {}, {}
   for _, k in ipairs(best) do
@@ -435,7 +438,10 @@ local function onUpdate(dtReal, dtSim)
     if idx > 2 * N then idx = idx - N end
     if lat > 25 then buildLoop(pos); idx, lat = closest(pos) end
   elseif cum[#cum] - cum[idx] < 170 or lat > 25 then
-    if not planRoute() then return end
+    if not planRoute() then
+      if mode == "fahrt" and (cum[#cum] - cum[idx] < 20 or lat > 25) then newAttempt("keine Route") end
+      if cum[#cum] - cum[idx] < 20 or lat > 25 then return end
+    end
     prevCum = nil; S.routes = (S.routes or 0)
     idx, lat = closest(pos)
   end
