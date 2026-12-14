@@ -1,8 +1,8 @@
 {
- "champion": "apex_v425",
- "champion_score": null,
+ "champion": "apex_v428",
+ "champion_score": 468.43765091521936,
  "candidate": null,
- "version": 425,
+ "version": 429,
  "history": [
   {
    "zeit": 1797179390.7801154,
@@ -376,23 +376,31 @@
    "champion": "apex_v425",
    "score": null,
    "note": "v5-Erweiterung von apex_v414"
+  },
+  {
+   "zeit": 1797271840.4198184,
+   "champion": "apex_v428",
+   "score": 496.6765120546279
   }
  ],
- "base": "apex_v425",
+ "base": "apex_v428",
  "gen": {
-  "phase": "champ",
+  "phase": "cand",
   "champ": [
-   1675.8350415074353,
-   387.4524325678939,
-   409.5705801115548
+   48.845691300239295,
+   -11.181633745816157,
+   703.9919242523423,
+   592.1473996179267,
+   528.765588490369,
+   3642.0474814041077
   ],
   "cand": [],
-  "candidate": null,
-  "n": 147,
-  "seen": 2216,
+  "candidate": "apex_v429",
+  "n": 150,
+  "seen": 2266,
   "conf": []
  },
  "curr": {
-  "ema": 479.9628728555051
+  "ema": 524.7677993128082
  }
 }
