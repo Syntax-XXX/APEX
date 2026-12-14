@@ -6,4 +6,4 @@ __pycache__/
 .devteam/
 models/champions/*.json
 models/critic.pt
-vision/
+/vision/
