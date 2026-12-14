@@ -81,3 +81,10 @@ def test_rotation_alternates_vision_and_apex():
 def test_no_rotation_by_default_keeps_exam_loop():
     ex = ExamLoop(now=0)
     assert ex.rotate == 0 and ex.tick(10 ** 9, True) == "exam"
+
+def test_rotation_status_says_why_camera_net_waits():
+    ex = ExamLoop(state={"phase": "watch", "rotate": 100, "switch_at": 100}, now=0)
+    assert "wieder in" in ex.status(50, "5k/8k Bilder")
+    s = ex.status(150, "5k/8k Bilder, 3000/3000 Lernschritte")
+    assert "sobald bereit" in s and "5k/8k" in s
+    assert "wieder in" in ex.status(150, None)

@@ -72,9 +72,11 @@ class ExamLoop:
                 "history": list(self.history), "passed_at": self.passed_at, "rotate": self.rotate,
                 "switch_at": self.switch_at}
 
-    def status(self, now):
+    def status(self, now, wait=None):
         if self.rotate > 0 and self.phase in ("watch", "drive"):
             m = max(0, round((self.switch_at - now) / 60))
+            if self.phase == "watch" and wait and now >= self.switch_at:
+                return f"Wechsel-Modus: APEX faehrt, Kamera-Netz faehrt sobald bereit ({wait})"
             if self.phase == "drive":
                 return f"Wechsel-Modus: Kamera-Netz faehrt + lernt | APEX wieder in {m} min"
             return f"Wechsel-Modus: APEX faehrt, Kamera-Netz lernt mit | Kamera-Netz wieder in {m} min"

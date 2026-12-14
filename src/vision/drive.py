@@ -77,6 +77,7 @@ SEG = 3.0                    # s: so lange faehrt einer am Stueck (Lehrer oder S
 ROLL = int(os.environ.get("APEX_VISION_ROLL", 1800))   # Bilder: lange Mitlern-Fahrten alle ~2 min abschliessen (Trainer bekommt laufend Daten)
 MIN_STEPS = int(os.environ.get("APEX_VISION_EXAM_MIN_STEPS", 3000))     # erst pruefen, wenn das Netz genug gelernt hat
 MIN_FRAMES = int(os.environ.get("APEX_VISION_EXAM_MIN_FRAMES", 30000))
+ROT_MIN_FRAMES = int(os.environ.get("APEX_VISION_ROT_MIN_FRAMES", 8000))   # Wechsel-Modus: ab ~15 min Lernbilder fahren
 IN_LANE = 0.9                # m: |Abstand zur Spurmitte| darunter = in der Spur
 STOP = False
 
@@ -229,8 +230,17 @@ def main():
             except Exception as ex:  # halbe Datei o. ae. -> beim naechsten Versuch
                 log(f"WARNUNG: Modell nicht ladbar: {ex!r}")
 
+    def need_frames():
+        return ROT_MIN_FRAMES if exam.rotate > 0 else MIN_FRAMES
+
     def model_ready():
-        return model is not None and m_step >= MIN_STEPS and train_samples >= MIN_FRAMES
+        return model is not None and m_step >= MIN_STEPS and train_samples >= need_frames()
+
+    def wait_text():
+        if model_ready():
+            return None
+        return (f"{train_samples // 1000}k/{need_frames() // 1000}k Bilder, {m_step}/{MIN_STEPS} Lernschritte"
+                if model is not None else "noch kein Modell")
 
     def finish(end):
         nonlocal ep, coach
@@ -279,7 +289,7 @@ def main():
             pass
         n_live = len(live)
         st = {"coach": coach.to_dict(), "status": coach.status(), "last": last, "model_step": m_step,
-              "phase": exam.phase, "watch": exam.phase == "watch", "exam": exam.status(time.time()),
+              "phase": exam.phase, "watch": exam.phase == "watch", "exam": exam.status(time.time(), wait_text()),
               "exam_state": exam.to_dict(),
               "live": {"n": n_live, "same": (sum(1 for x in live if x < 0.1) / n_live) if n_live else 0,
                        "st": (sum(live) / n_live) if n_live else 0},
@@ -444,7 +454,7 @@ def main():
         n_loop += 1
         if now - t_stat > 60:
             log(f"Takt {n_loop / (now - t_stat):.1f} Bilder/s (echt), Aufnahme {1000 * t_grab / max(1, n_loop):.1f} ms, "
-                f"Pakete {link.n_rx}, abgedeckte UI-Fenster {len(link.rects)} | {exam.status(now)}")
+                f"Pakete {link.n_rx}, abgedeckte UI-Fenster {len(link.rects)} | {exam.status(now, wait_text())}")
             t_stat, n_loop, t_grab = now, 0, 0.0
     if ep is not None:
         finish({"reason": "Fahrer beendet", "dist": ep.last["prog"] if ep.last else 0,
