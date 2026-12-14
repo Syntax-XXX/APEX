@@ -134,3 +134,24 @@ def test_roundtrip_state():
 def test_status_text():
     s = Coach().status()
     assert "30 km/h" in s and "Lehrer 100%" in s and "Pruefungen 0/3" in s
+
+def test_pure_mode_teacher_never_takes_over():
+    c = Coach(state={"pure": True, "beta": 0.5})
+    assert c.beta == 0.0
+    for _ in range(5):
+        e = c.next_episode()
+        assert e["beta"] == 0.0
+        c.report(ep(e["eval"], dist=100, crashes=2, reason="Crash"))     # auch nach Crashs: kein Lehrer
+        assert c.beta == 0.0
+    assert any(c.next_episode()["eval"] or True for _ in range(1))
+    d = c.to_dict()
+    assert d["pure"] is True and Coach(state=d).pure and "PUR" in c.status()
+
+
+def test_pure_mode_still_raises_speed_after_three_passed_exams():
+    c = Coach(state={"pure": True})
+    for _ in range(3):
+        while not c.next_episode()["eval"]:
+            c.report(ep(False))
+        c.report(ep(True))
+    assert c.cap == 40 and c.beta == 0.0

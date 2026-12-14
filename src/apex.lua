@@ -1533,7 +1533,10 @@ local function onUpdate(dtReal, dtSim)
     vlim = math.min(vlim, P.maxKmh / 3.6)
     O.vlim = vlim * 3.6
     local w = math.max(P.assist, 0.35)
-    if v > vlim then
+    -- Kamera-Netz faehrt: KEINE Hilfe (kein Kurven-Bremser, kein Abstandshalter, keine Schleuder-Gasreduktion) - es
+    -- muss das selbst lernen; die Fahrlehrer-Vorgabe (Label) enthaelt Kurventempo und Abstand
+    if VIS.on then w = 0 end
+    if v > vlim and w > 0 then
       th = th * (1 - w)
       br = math.max(br, w * clamp((v - vlim) / 4, 0, 1))
       S.assistBrakes = (S.assistBrakes or 0) + dt
@@ -1557,7 +1560,7 @@ local function onUpdate(dtReal, dtSim)
       end
     end
     O.rearCar = rearC
-    if O.lead and not O.rev then        -- beim Zuruecksetzen NICHT wegen des Autos vorne bremsen (war der Haenger)
+    if O.lead and not O.rev and not VIS.on then        -- beim Zuruecksetzen NICHT wegen des Autos vorne bremsen (war der Haenger)
       local gap = O.lead.d - 6
       local safe = math.max(4, v * 1.2)                             -- ~1,2 s Abstand
       local need = O.lead.c > 0 and (O.lead.c * O.lead.c) / (2 * math.max(gap, 1)) or 0  -- noetige Verzoegerung
