@@ -9,6 +9,9 @@ EVERY = float(os.environ.get("APEX_VISION_EXAM_EVERY", 40 * 60))
 RUNS = 2
 PASS = {"dist": 1500, "lat": 0.5, "lane": 0.85}
 MAX_CLOCK = 360            # s Spielzeit: wer bis dahin keine 1500 m schafft, faellt durch (bei 30 km/h ~3 min noetig)
+# Wechsel-Modus (rotate > 0 s, steht in exam.json): abwechselnd "drive" (Kamera-Netz faehrt + lernt, Fahrlehrer-Plan)
+# und "watch" (APEX faehrt mit Sensoren + trainiert, Kamera-Netz lernt mit), je rotate Sekunden - statt Pruefungen
+ROTATE = float(os.environ.get("APEX_VISION_ROTATE", 0))
 
 
 class ExamLoop:
@@ -19,12 +22,20 @@ class ExamLoop:
         self.runs = list(st.get("runs", []))
         self.history = list(st.get("history", []))
         self.passed_at = st.get("passed_at")
+        self.rotate = float(st.get("rotate", ROTATE) or 0)
+        self.switch_at = st.get("switch_at", now + self.rotate)
 
     def passed(self, e):
         return (e["crashes"] == 0 and e["dist"] >= PASS["dist"] and e["lat_mean"] <= PASS["lat"]
                 and e["lane_frac"] >= PASS["lane"])
 
     def tick(self, now, model_ready):
+        if self.rotate > 0:
+            if self.phase in ("watch", "drive") and now >= self.switch_at and (self.phase == "drive" or model_ready):
+                self.phase = "drive" if self.phase == "watch" else "watch"
+                self.switch_at = now + self.rotate
+                return "switch"
+            return None
         if self.phase == "watch" and model_ready and now >= self.next_exam:
             self.phase, self.runs = "exam", []
             return "exam"
@@ -58,9 +69,15 @@ class ExamLoop:
 
     def to_dict(self):
         return {"phase": self.phase, "next_exam": self.next_exam, "runs": list(self.runs),
-                "history": list(self.history), "passed_at": self.passed_at}
+                "history": list(self.history), "passed_at": self.passed_at, "rotate": self.rotate,
+                "switch_at": self.switch_at}
 
     def status(self, now):
+        if self.rotate > 0 and self.phase in ("watch", "drive"):
+            m = max(0, round((self.switch_at - now) / 60))
+            if self.phase == "drive":
+                return f"WECHSEL-MODUS: Kamera-Netz faehrt + lernt | APEX wieder in {m} min"
+            return f"WECHSEL-MODUS: APEX faehrt, Kamera-Netz lernt mit | Kamera-Netz wieder in {m} min"
         if self.phase == "exam":
             return f"PRUEFUNG laeuft: Fahrt {len(self.runs) + 1}/{RUNS} (Kamera-Netz faehrt allein)"
         if self.phase == "drive":

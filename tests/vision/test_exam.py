@@ -66,3 +66,18 @@ def test_status_text():
     assert "Pruefung in 40 min" in x.status(now=0)
     x.tick(now=2400, model_ready=True)
     assert "PRUEFUNG" in x.status(now=2400) and "1/2" in x.status(now=2400)
+
+def test_rotation_alternates_vision_and_apex():
+    ex = ExamLoop(state={"phase": "drive", "rotate": 100, "switch_at": 100}, now=0)
+    assert ex.tick(50, True) is None and "APEX wieder in 1 min" in ex.status(50)
+    assert ex.tick(100, True) == "switch" and ex.phase == "watch" and ex.switch_at == 200
+    assert ex.tick(150, True) is None and "Kamera-Netz wieder in" in ex.status(150)
+    assert ex.tick(200, False) is None and ex.phase == "watch"          # ohne Modell bleibt APEX dran
+    assert ex.tick(201, True) == "switch" and ex.phase == "drive"
+    st = ExamLoop(state=ex.to_dict(), now=999)
+    assert st.rotate == 100 and st.switch_at == ex.switch_at and st.phase == "drive"
+
+
+def test_no_rotation_by_default_keeps_exam_loop():
+    ex = ExamLoop(now=0)
+    assert ex.rotate == 0 and ex.tick(10 ** 9, True) == "exam"

@@ -137,6 +137,24 @@ def test_human_drives_camera_learns_his_inputs(tmp_path):
 
 
 @pytest.mark.slow
+def test_rotation_switches_from_vision_to_apex(tmp_path):
+    """Wechsel-Modus: nach rotate s schaltet drive.py vom Kamera-Netz (drive) auf APEX (watch) um."""
+    (tmp_path / "exam.json").write_text(json.dumps({"phase": "drive", "rotate": 5, "switch_at": time.time() + 5}))
+    game = FakeGame(attempt_s=30.0)
+    try:
+        out = run_for(["src/vision/drive.py", "--fake-screen"], tmp_path, 10)
+        assert "Traceback" not in out, out
+        resets = [d["reason"] for d in game.rx if d["type"] == "R"]
+        assert "Wechsel" in resets, resets
+        assert b"M|zuschauen" in game.raw and b"M|fahren" in game.raw
+        st = json.loads((tmp_path / "exam.json").read_text())
+        assert st["phase"] == "watch" and st["rotate"] == 5
+        assert "WECHSEL: APEX" in (tmp_path / "vision.log").read_text()
+    finally:
+        game.close()
+
+
+@pytest.mark.slow
 def test_end_to_end(tmp_path):
     game = FakeGame()
     try:

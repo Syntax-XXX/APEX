@@ -240,7 +240,7 @@ def main():
         if ep.writer:
             ep.writer.close(s)
         msg = None
-        if ph == "drive" and ep.has_model:
+        if ph == "drive" and ep.has_model and not str(s["reason"]).startswith("Wechsel"):   # Abbruch durch Wechsel: nicht werten
             msg = coach.report({"eval": s["eval"], "dist": s["dist"], "time": s["time"], "crashes": s["crashes"],
                                 "reason": s["reason"], "lat_mean": s["lat_mean"], "lane_frac": s["lane_frac"]})
             stp.write_text(json.dumps(coach.to_dict()))
@@ -312,7 +312,21 @@ def main():
             finish({"reason": "Abschnitt" if ep.cfg["phase"] == "mensch" else "?", "dist": ep.last["prog"] if ep.last else 0, "time": ep.last["clock"] if ep.last else 0,
                     "crashes": ep.last["crash"] if ep.last else 0})
         # Pruefung faellig? (laufende Mitlern-Fahrt wird dafuer beendet)
-        if ep is not None and not human and exam.tick(now, model_ready()) == "exam":   # nie, waehrend Elias faehrt
+        res = None
+        if ep is not None and not human:                       # nie, waehrend Elias faehrt
+            res = exam.tick(now, (model is not None) if exam.rotate > 0 else model_ready())
+        if res == "switch":
+            save_exam()
+            if exam.phase == "drive":
+                log(f"WECHSEL: das Kamera-Netz faehrt jetzt {exam.rotate / 60:.0f} min und lernt weiter ({coach.status()})")
+                link.send(b"M|fahren")
+            else:
+                log(f"WECHSEL: APEX (Sensoren) faehrt jetzt {exam.rotate / 60:.0f} min und trainiert, das Kamera-Netz lernt mit")
+                link.send(b"M|zuschauen")
+            link.send(proto.encode_reset("Wechsel"))
+            time.sleep(0.05)
+            continue
+        if res == "exam":
             save_exam()
             log(f"PRUEFUNG startet: das Kamera-Netz faehrt jetzt {2} Fahrten allein (Schritt {m_step}, {train_samples} Bilder gelernt)")
             link.send(b"M|fahren")
