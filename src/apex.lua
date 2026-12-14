@@ -408,7 +408,12 @@ local function drawOverlay()
     else im.TextColored(GREEN, string.format("APEX TRAINING  |  Zeitraffer x%.1f  |  %s Uhr", be:getSimulationTimeScale(), os.date("%H:%M"))) end
     local role = ""
     if ts then role = (modelName == ts.champion) and "   [CHAMPION]" or ((modelName == ts.candidate) and "   [HERAUSFORDERER]" or "") end
-    im.TextColored(GREY, "Modell " .. modelName .. role)
+    local sizes = {}
+    if NET and NET.layers then
+      sizes[1] = tostring(#NET.mu)
+      for li = 1, #NET.layers do sizes[#sizes + 1] = tostring(#NET.layers[li].W) end
+    end
+    im.TextColored(GREY, "Modell " .. modelName .. role .. ((#sizes > 0) and ("   |   Netz " .. table.concat(sizes, "-") .. " Neuronen") or ""))
     if O.newModel then im.TextColored(GREEN, "Neu geladen: " .. O.newModel) end
 
     -- ===== Fahrzeug =====

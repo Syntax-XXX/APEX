@@ -241,11 +241,12 @@ def returns(e):
 
 def export(net, mu, sd, name):
     layers = [m for m in list(net.body) + [net.head] if isinstance(m, nn.Linear)]
-    out = {"mu": mu.tolist(), "sd": sd.tolist(),
-           "layers": [{"W": l.weight.detach().cpu().numpy().tolist(), "b": l.bias.detach().cpu().numpy().tolist()} for l in layers],
+    r6 = lambda a: [float(f"{v:.6g}") for v in a]          # 6 Stellen reichen (float32), JSON ~3x kleiner
+    out = {"mu": [float(v) for v in mu], "sd": [float(v) for v in sd],
+           "layers": [{"W": [r6(row) for row in l.weight.detach().cpu().numpy().tolist()], "b": r6(l.bias.detach().cpu().numpy().tolist())} for l in layers],
            "spec": json.load(open(ROOT / "data" / "feature_spec.json"))}
-    json.dump(out, open(ROOT / "models" / f"{name}.json", "w"))
-    json.dump(out, open(GAME / f"{name}.json", "w"))
+    json.dump(out, open(ROOT / "models" / f"{name}.json", "w"), separators=(",", ":"))
+    json.dump(out, open(GAME / f"{name}.json", "w"), separators=(",", ":"))
 
 def train_round(st, eps):
     self_eps = [e for e in eps if not e["eval"]] + [e for e in eps if e["eval"]]
@@ -341,6 +342,12 @@ def prune(st, keep_last=5):
         if n not in keep:
             for f in [ROOT / "models" / f"{n}.pt", ROOT / "models" / f"{n}.json", GAME / f"{n}.json"]:
                 f.unlink(missing_ok=True)
+    # JSON (fuer Lua, mit 1024 Neuronen ~18 MB) nur fuer aktuell gebrauchte Modelle; Archiv = models/champions/*.pt
+    need = {st["champion"], st.get("base"), "apex_v1", (st.get("gen") or {}).get("candidate")} | {f"apex_v{v}" for v in vers[-keep_last:]}
+    for d in (ROOT / "models", GAME):
+        for f in d.glob("apex_v*.json"):
+            if f.stem not in need:
+                f.unlink(missing_ok=True)
 
 GEN_RUNS = 6   # Versuche pro Modell und Generation
 
@@ -422,7 +429,7 @@ def gen_cycle():
             log(f"NEUER CHAMPION {g['candidate']}: {km:.0f} vs {cm:.0f} (alt {st['champion']})")
             st["history"].append({"zeit": time.time(), "champion": g["candidate"], "score": km})
             import shutil; (ROOT / "models" / "champions").mkdir(exist_ok=True)
-            for ext in (".pt", ".json"): shutil.copy(ROOT / "models" / f"{g['candidate']}{ext}", ROOT / "models" / "champions")
+            shutil.copy(ROOT / "models" / f"{g['candidate']}.pt", ROOT / "models" / "champions")   # JSON jederzeit aus .pt erzeugbar
             st["champion"], st["champion_score"] = g["candidate"], km
         else:
             log(f"Herausforderer {g['candidate']} verworfen: {km:.0f} vs Champion {cm:.0f}")

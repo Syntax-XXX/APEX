@@ -4,3 +4,5 @@ logs/
 __pycache__/
 *.pyc
 .devteam/
+models/champions/*.json
+models/critic.pt

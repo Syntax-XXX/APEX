@@ -20,7 +20,8 @@ import selftrain as S   # Netz, Export, Generationen-Logik, Log
 dev = S.dev
 NF = S.NF
 GAMMA = 0.97
-BATCH = 4096           # groessere Batches = P100 besser ausgelastet
+BATCH = 2048           # mit dem grossen Kritiker: halber Batch = doppelt so viele Lernschritte
+CRIT_W = 1024          # Kritiker-Breite (vorher 256) - laeuft nur auf der P100
 ALPHA = 2.5            # TD3+BC: Gewicht Q gegen Nachahmung
 HUMAN_W = 0.5          # Gewicht Elias-Daten im Actor
 POLICY_DELAY = 2
@@ -33,9 +34,10 @@ HI = torch.tensor([1, 1, 1, 1, 1], device=dev, dtype=torch.float32)
 
 
 class Critic(nn.Module):
-    def __init__(s):
+    def __init__(s, width=None):
         super().__init__()
-        mk = lambda: nn.Sequential(nn.Linear(NF + NA, 256), nn.ReLU(), nn.Linear(256, 256), nn.ReLU(), nn.Linear(256, 1))
+        W = width or CRIT_W
+        mk = lambda: nn.Sequential(nn.Linear(NF + NA, W), nn.ReLU(), nn.Linear(W, W), nn.ReLU(), nn.Linear(W, 1))
         s.q1, s.q2 = mk(), mk()
     def forward(s, x, a):
         z = torch.cat([x, a], 1)
@@ -123,7 +125,13 @@ def main():
         try:
             c = torch.load(CK, weights_only=False)
             if c.get("nf") in (NF, S.NF_V3) and c.get("nstep") == NSTEP:
-                critic.load_state_dict(expand_critic_state(c["state"], nf_old=c["nf"])); S.log("Kritiker geladen (Wissen von vorher)")
+                cs = expand_critic_state(c["state"], nf_old=c["nf"])
+                w_old = cs["q1.0.weight"].shape[0]
+                if w_old < CRIT_W:
+                    import widen
+                    cs = widen.widen_critic_state(cs, w_old, CRIT_W)
+                    S.log(f"Kritiker verbreitert {w_old} -> {CRIT_W} Neuronen (Wissen bleibt)")
+                critic.load_state_dict(cs); S.log("Kritiker geladen (Wissen von vorher)")
         except Exception as ex:
             S.log(f"Kritiker nicht ladbar ({ex!r}) - neu")
     critic_t = copy.deepcopy(critic)
@@ -173,7 +181,7 @@ def main():
     while True:
         if STOP[0]:                                   # SIGTERM: Kritiker sichern, dann sauber beenden
             if "lc" in locals() and torch.isfinite(lc):
-                torch.save({"state": critic.state_dict(), "nf": NF, "nstep": NSTEP, "na": NA}, CK)
+                torch.save({"state": critic.state_dict(), "nf": NF, "nstep": NSTEP, "na": NA, "w": CRIT_W}, CK)
             S.log(f"DAUER-TRAINER beendet (Kritiker gespeichert, {steps} Schritte)")
             sys.exit(0)
         if time.time() - t_status > 10:
@@ -242,7 +250,7 @@ def main():
             s_rate = 2000 / (time.time() - t_rate); t_rate = time.time()
             if time.time() - t_save > 300 and torch.isfinite(lc):
                 t_save = time.time()
-                torch.save({"state": critic.state_dict(), "nf": NF, "nstep": NSTEP, "na": NA}, CK)
+                torch.save({"state": critic.state_dict(), "nf": NF, "nstep": NSTEP, "na": NA, "w": CRIT_W}, CK)
 
 
 STOP = [False]
