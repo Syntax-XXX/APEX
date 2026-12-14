@@ -155,6 +155,27 @@ def test_rotation_switches_from_vision_to_apex(tmp_path):
 
 
 @pytest.mark.slow
+def test_long_watch_run_is_saved_in_sections(tmp_path):
+    """lange APEX-Fahrt: alle ROLL Bilder ein fertiger Abschnitt (Trainer wartet nicht bis zum Fahrtende)."""
+    game = FakeGame(attempt_s=60.0)
+    try:
+        e = env(tmp_path)
+        e["APEX_VISION_ROLL"] = "40"
+        p = subprocess.Popen([PY, "-u", "src/vision/drive.py", "--fake-screen", "--watch"], cwd=ROOT, env=e,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        time.sleep(10)
+        p.send_signal(signal.SIGTERM)
+        out, _ = p.communicate(timeout=30)
+        assert "Traceback" not in out, out
+        ss = [json.loads((d / "summary.json").read_text()) for d in sorted((tmp_path / "episodes").iterdir())
+              if (d / "summary.json").exists()]
+        sec = [s for s in ss if s["reason"] == "Abschnitt"]
+        assert len(sec) >= 2 and len({s["n"] for s in sec}) == 1, ss          # gleiche Fahrt, mehrere Abschnitte
+    finally:
+        game.close()
+
+
+@pytest.mark.slow
 def test_end_to_end(tmp_path):
     game = FakeGame()
     try:

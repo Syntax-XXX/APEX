@@ -74,6 +74,7 @@ def find_window_id(pattern):
         pass
 GAME_DIR = Path(os.environ.get("APEX_GAME_DIR", Path.home() / ".local/share/BeamNG/BeamNG.drive/current/apex"))
 SEG = 3.0                    # s: so lange faehrt einer am Stueck (Lehrer oder Schueler)
+ROLL = int(os.environ.get("APEX_VISION_ROLL", 1800))   # Bilder: lange Mitlern-Fahrten alle ~2 min abschliessen (Trainer bekommt laufend Daten)
 MIN_STEPS = int(os.environ.get("APEX_VISION_EXAM_MIN_STEPS", 3000))     # erst pruefen, wenn das Netz genug gelernt hat
 MIN_FRAMES = int(os.environ.get("APEX_VISION_EXAM_MIN_FRAMES", 30000))
 IN_LANE = 0.9                # m: |Abstand zur Spurmitte| darunter = in der Spur
@@ -425,6 +426,9 @@ def main():
             ep.frames += 1
             ep.lat_sum += abs(tele["lat"])
             ep.in_lane += abs(tele["lat"]) < IN_LANE
+        if ph in ("watch", "mensch") and ep.frames >= ROLL:   # Abschnitt fertig -> speichern, gleiche Fahrt geht weiter
+            finish({"reason": "Abschnitt", "dist": tele["prog"], "time": clock, "crashes": tele["crash"]})
+            continue
         if not ep.passed_sent:
             why = None
             if ph == "exam":
