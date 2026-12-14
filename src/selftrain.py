@@ -8,7 +8,7 @@ Alle INTERVAL Minuten:
   3. Exportiert apex_vN.json und schreibt apex/current.txt -> APEX laedt es beim naechsten Versuch.
 python src/selftrain.py [minuten=20] [--once]
 """
-import json, sys, time, glob, datetime
+import json, sys, time, glob, datetime, os
 from pathlib import Path
 import numpy as np
 import torch, torch.nn as nn
@@ -80,32 +80,68 @@ def save_state(st):
 def set_current(name):
     (GAME / "current.txt").write_text(name + "\n")
 
-def read_runs():
-    """-> Liste von Versuchen: dict(model, eval, reason, rows: np.array [t, prog, v, st, th, br, cl, shc, f*40])"""
+_RC = {}   # Cache je Datei: gelesene Bytes, offene Episoden, fertige Episoden (nur Neues wird geparst)
+
+def _parse_line(line, cur, out):
+    p = line.rstrip("\n").split(",")
+    if p[0] == "S" and len(p) >= 12 + NF_BASE:
+        key = (p[1], p[2])
+        e = cur.setdefault(key, {"model": p[2], "eval": p[6] == "1", "rows": []})
+        try:
+            act = [float(x) for x in (p[3], p[4], p[5], p[7], p[8], p[9], p[10], p[11])]
+            feats = [float(x) for x in p[12:12 + NF]]
+        except ValueError:
+            return
+        if len(feats) < NF:
+            feats = pad_row(feats, act[3], act[4], act[5])
+        # beschaedigte Zeilen verwerfen (ein einziger Ausreisser laesst die Kritiker explodieren)
+        if not (-1.01 <= act[3] <= 1.01 and all(-0.01 <= a <= 1.01 for a in act[4:7]) and 0 <= act[7] <= 2
+                and all(abs(x) < 1e4 for x in feats) and abs(act[1]) < 1e6):
+            return
+        e["rows"].append(act + feats)
+    elif p[0] == "END" and len(p) >= 7:
+        key = (p[1], p[2])
+        e = cur.pop(key, None)
+        if e and len(e["rows"]) > 5:
+            e["reason"], e["prog"], e["time"] = p[5], float(p[4]), float(p[3])
+            e["rows"] = np.array(e["rows"], dtype=np.float32)
+            out.append(e)
+
+def read_runs(cached=True):
+    """-> Liste von Versuchen: dict(model, eval, reason, rows: np.array [t, prog, v, st, th, br, cl, shc, f*NF])
+    cached=True: pro Datei nur neu angehaengte, vollstaendige Zeilen parsen (vorher 11 s CPU pro Aufruf)."""
+    files = sorted(glob.glob(str(GAME / "runs" / "run_*.csv")))
+    if not cached:
+        eps = []
+        for fn in files:
+            cur = {}
+            with open(fn) as f:
+                for line in f:
+                    if line.endswith("\n"):
+                        _parse_line(line, cur, eps)
+        return eps
+    for fn in list(_RC):
+        if fn not in files:
+            del _RC[fn]
     eps = []
-    for fn in sorted(glob.glob(str(GAME / "runs" / "run_*.csv"))):
-        cur = {}
-        for line in open(fn):
-            p = line.rstrip("\n").split(",")
-            if p[0] == "S" and len(p) >= 12 + NF_BASE:
-                key = (p[1], p[2])
-                e = cur.setdefault(key, {"model": p[2], "eval": p[6] == "1", "rows": []})
-                act = [float(x) for x in (p[3], p[4], p[5], p[7], p[8], p[9], p[10], p[11])]
-                feats = [float(x) for x in p[12:12 + NF]]
-                if len(feats) < NF:
-                    feats = pad_row(feats, act[3], act[4], act[5])
-                # beschaedigte Zeilen verwerfen (ein einziger Ausreisser laesst die Kritiker explodieren)
-                if not (-1.01 <= act[3] <= 1.01 and all(-0.01 <= a <= 1.01 for a in act[4:7]) and 0 <= act[7] <= 2
-                        and all(abs(x) < 1e4 for x in feats) and abs(act[1]) < 1e6):
-                    continue
-                e["rows"].append(act + feats)
-            elif p[0] == "END" and len(p) >= 7:
-                key = (p[1], p[2])
-                e = cur.pop(key, None)
-                if e and len(e["rows"]) > 5:
-                    e["reason"], e["prog"], e["time"] = p[5], float(p[4]), float(p[3])
-                    e["rows"] = np.array(e["rows"], dtype=np.float32)
-                    eps.append(e)
+    for fn in files:
+        c = _RC.setdefault(fn, {"off": 0, "cur": {}, "eps": []})
+        try:
+            size = os.path.getsize(fn)
+        except OSError:
+            continue
+        if size < c["off"]:                      # Datei neu geschrieben -> von vorn
+            c.update(off=0, cur={}, eps=[])
+        if size > c["off"]:
+            with open(fn, "rb") as f:
+                f.seek(c["off"])
+                data = f.read(size - c["off"])
+            cut = data.rfind(b"\n")
+            if cut >= 0:
+                c["off"] += cut + 1
+                for line in data[:cut + 1].decode("utf-8", "replace").splitlines(True):
+                    _parse_line(line, c["cur"], c["eps"])
+        eps.extend(c["eps"])
     return eps
 
 def model_score(eps, name):
@@ -256,6 +292,26 @@ def robust(xs):
         xs = xs[1:-1]
     return float(np.mean(xs)) if xs else 0.0
 
+def curriculum(st, score):
+    """Lehrplan geglaettet: gleitender Mittelwert des Koennens (20 % neu), Aenderung pro Generation begrenzt
+    (Tempolimit max +-4 km/h, Stuetzraeder max +-0.03). Vorher sprang beides mit jeder Gluecks-Generation."""
+    c = st.setdefault("curr", {})
+    try:
+        cur_kmh = float((GAME / "maxkmh.txt").read_text().strip())
+        cur_assist = float((GAME / "assist.txt").read_text().strip())
+    except Exception:
+        cur_kmh, cur_assist = 60.0, 0.5
+    ema = c.get("ema")
+    ema = score if ema is None else 0.8 * ema + 0.2 * score
+    c["ema"] = ema
+    t_assist = float(np.clip(0.6 - 0.45 * min(ema, 2114) / 2114, 0.15, 0.6))
+    t_kmh = float(np.clip(50 + ema / 40, 50, 110))
+    assist = float(np.clip(t_assist, cur_assist - 0.03, cur_assist + 0.03))
+    kmh = int(round(np.clip(t_kmh, cur_kmh - 4, cur_kmh + 4)))
+    (GAME / "assist.txt").write_text(f"{assist:.2f}\n")
+    (GAME / "maxkmh.txt").write_text(f"{kmh}\n")
+    return assist, kmh
+
 def gen_cycle():
     """Generationen: Champion 4 Versuche -> Herausforderer trainieren -> 4 Versuche -> Vergleich"""
     st = load_state()
@@ -293,14 +349,8 @@ def gen_cycle():
             st["champion"], st["champion_score"] = g["candidate"], km
         else:
             log(f"Herausforderer {g['candidate']} verworfen: {km:.0f} vs Champion {cm:.0f}")
-        # Stuetzraeder nach Leistung des Champions (0.6 -> 0.15), nur zwischen Generationen
-        best = max(cm, km)
-        assist = float(np.clip(0.6 - 0.45 * min(best, 2114) / 2114, 0.15, 0.6))
-        (GAME / "assist.txt").write_text(f"{assist:.2f}\n")
-        # Lehrplan: Tempolimit waechst mit dem Koennen (50 -> 110 km/h)
-        kmh = int(np.clip(50 + best / 40, 50, 110))
-        (GAME / "maxkmh.txt").write_text(f"{kmh}\n")
-        log(f"Lehrplan: Tempolimit jetzt {kmh} km/h")
+        assist, kmh = curriculum(st, max(cm, km))
+        log(f"Lehrplan: Tempolimit jetzt {kmh} km/h (Koennen geglaettet {st['curr']['ema']:.0f})")
         g["n"] += 1
         g.update(phase="champ", champ=[], cand=[], candidate=None)
         (GAME / "gen.txt").write_text(f"{g['n']}\n")   # neue Startpunkte fuer die neue Generation
@@ -310,11 +360,7 @@ def gen_cycle():
     prune(st)
 
 def count_ends():
-    n = 0
-    for fn in glob.glob(str(GAME / "runs" / "run_*.csv")):
-        with open(fn) as f:
-            n += sum(1 for l in f if l.startswith("END,"))
-    return n
+    return len(read_runs())          # Cache -> billig (vorher: alle 389 MB alle 2 s lesen)
 
 def cycle():
     st = load_state()

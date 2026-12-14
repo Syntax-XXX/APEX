@@ -112,6 +112,12 @@ while True:
         subprocess.run(["/mnt/daten/beamng-ai/.venv/bin/python", "src/bericht.py"], cwd="/mnt/daten/beamng-ai",
                        capture_output=True, timeout=120)
     try:
+        # Stream-Schutz: laeuft OBS -> FPS-Limit 45 (Luft fuer OBS), keine Himmelskamera; sonst 60
+        obs = bool(subprocess.run(["pgrep", "-x", "obs"], capture_output=True).stdout)
+        if game_running():
+            want = 45 if obs else 60
+            lua(f'if settings.getValue("fpsLimit") ~= {want} then settings.setValue("fpsLimit",{want}) settings.save() end '
+                + ('if apex and commands.isFreeCamera() then apex.nacht(false) end ' if obs else '') + 'return 1', 10)
         ap = autopilot()
         if not game_running():
             gone += 1

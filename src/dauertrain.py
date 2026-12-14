@@ -8,7 +8,7 @@
   Verliert er, wird der Fahrer auf den Champion zurueckgesetzt (Kritiker behalten ihr Wissen).
 python src/dauertrain.py
 """
-import sys, time, json, copy, subprocess
+import sys, os, time, json, copy, subprocess
 from pathlib import Path
 import numpy as np
 import torch, torch.nn as nn, torch.nn.functional as Fn
@@ -220,6 +220,10 @@ def main():
 
 
 if __name__ == "__main__":
+    try:
+        os.setpriority(os.PRIO_PROCESS, 0, 10)   # Spiel-Physik hat Vorrang vor dem Trainer
+    except Exception:
+        pass
     while True:
         try:
             main()

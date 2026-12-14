@@ -864,7 +864,7 @@ local function onUpdate(dtReal, dtSim)
       if (pushing and O.blockT > 3) or (behind and O.blockT > 6) then
         O.revN = (O.revN or 0) + 1
         O.blockT = 0
-        if O.revN >= 3 then O.stuckOut = true
+        if O.revN >= 2 then O.stuckOut = true      -- 2 statt 3 Befreiungsversuche: festgesteckt kostete 12 % der Zeit
         else O.rev = { t = 0, startPos = pos }; S.reverses = (S.reverses or 0) + 1 end
       end
     elseif v >= 0.8 then O.blockT = 0 end
@@ -1162,12 +1162,20 @@ function M.set(opts) for k, v in pairs(opts or {}) do P[k] = v end return jsonEn
 function M.stats()
   local o = { mode = mode, model = modelName }
   for k, v in pairs(S) do if type(v) == "number" then o[k] = math.floor(v * 100) / 100 elseif k == "agree" then o.agree = v end end
-  o.attempt, o.best, o.history, o.bestLap, o.laps = A.n, A.best, A.list, A.bestLap, A.laps
+  -- nur die letzten 20 Versuche mitschicken (die ganze Liste wurde riesig und bei jeder Abfrage neu kodiert)
+  local hist = {}
+  for i = math.max(1, #A.list - 19), #A.list do hist[#hist + 1] = A.list[i] end
+  o.attempt, o.best, o.history, o.bestLap, o.laps = A.n, A.best, hist, A.bestLap, A.laps
   o.gearWear, o.gearWearGear = E.wear, E.wearGear
   o.lapRunning = clock - lapStart; o.route = ROUTE and math.floor(ROUTE.length) or nil
   o.avgKmh = (S.t or 0) > 0 and math.floor((S.dist or 0) / S.t * 3.6) or 0
   o.v, o.gear, o.lat, o.st, o.th, o.br, o.cl, o.rpm, o.launch = O.v, E.gear, O.lat, O.st, O.th, O.br, O.cl, E.rpm, O.launch
   return jsonEncode(o)
+end
+-- schlanke Abfrage fuer Overlay/Stream (alle 2 s)
+function M.lite()
+  return jsonEncode({ mode = mode, model = modelName, attempt = A.n, v = O.v, gear = E.gear, rpm = E.rpm,
+    dist = S.dist, prog = S.prog, t = S.t, best = A.best and A.best.strecke or 0, night = P.night and true or false })
 end
 -- Nachtmodus: Kamera schaut 400 m ueber dem Auto in den Himmel -> GPU fast frei, mehr FPS, mehr Zeitraffer
 local function skyCam()
