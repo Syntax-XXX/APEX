@@ -66,6 +66,11 @@ def expand_critic_state(sd, nf_old=None):
     return sd
 
 
+def lane_penalty(lat):
+    """Strafe je Moment fuer den Abstand zur Spurmitte (m): linear ab 0 (vorher erst ab 1 m)."""
+    return 0.15 * np.asarray(lat, dtype=np.float64)
+
+
 def build_replay(mu, sd):
     eps = S.read_runs()
     X, A, R, X2, D, SH, PR, GN = [], [], [], [], [], [], [], []
@@ -77,7 +82,7 @@ def build_replay(mu, sd):
         rew = np.diff(prog, append=prog[-1])
         lat = np.abs(r[:, 8 + 37] * 5)
         dst = np.abs(np.diff(r[:, 3], prepend=r[0, 3]))
-        rew = rew - 0.08 * np.maximum(lat - 1.0, 0) - 1.5 * dst
+        rew = rew - lane_penalty(lat) - 1.5 * dst      # jeder cm neben der Spurmitte kostet (so genau wie moeglich)
         rew = rew - 0.4 * (r[:, 8 + 37] * 5 < -3.0)   # Gegenfahrbahn kostet
         evr = e.get("ev")
         if evr is not None and len(evr) == len(r):

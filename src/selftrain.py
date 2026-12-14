@@ -376,25 +376,61 @@ def robust(xs):
         xs = xs[1:-1]
     return float(np.mean(xs)) if xs else 0.0
 
+STAGE = {"start": 30, "step": 10, "max": 130, "need": 3, "dist": 1500, "lat": 0.5, "lane": 0.85}
+
+
+def ep_quality(e):
+    """Wie sauber war die Fahrt? Strecke, Abstand zur Spurmitte (m), Anteil in der Spur (< 0.9 m), Crashs."""
+    r = e["rows"]
+    lat = np.abs(r[:, 8 + 37] * 5) if len(r) else np.array([9.0])
+    ev = e.get("ev")
+    return {"dist": float(e["prog"]), "lat": float(lat.mean()), "lane": float((lat < 0.9).mean()),
+            "crashes": int(np.sum(ev)) if ev is not None and len(ev) else 0}
+
+
+def stage_pass(q):
+    return (q["crashes"] == 0 and q["dist"] >= STAGE["dist"] and q["lat"] <= STAGE["lat"]
+            and q["lane"] >= STAGE["lane"])
+
+
+def stage_track(st, e):
+    """nach jeder Fahrt des aktiven Modells: Serie sauberer Fahrten zaehlen (Stufenwechsel erst am Generationsende)"""
+    c = st.setdefault("curr", {})
+    q = ep_quality(e)
+    if stage_pass(q):
+        c["streak"], c["bad"] = c.get("streak", 0) + 1, 0
+    else:
+        c["streak"] = 0
+        c["bad"] = c.get("bad", 0) + 1 if q["dist"] < 300 else 0
+    return q
+
+
 def curriculum(st, score):
-    """Lehrplan geglaettet: gleitender Mittelwert des Koennens (20 % neu), Aenderung pro Generation begrenzt
-    (Tempolimit max +-4 km/h, Stuetzraeder max +-0.03). Vorher sprang beides mit jeder Gluecks-Generation."""
+    """Lehrplan wie in der Fahrschule: Tempolimit in Stufen (Start 30 km/h, +10 nach 3 sauberen Fahrten in Folge,
+    -10 nach 6 sehr kurzen). Stuetzraeder weiter geglaettet nach dem Koennen (EMA 20 %, max +-0.03 je Generation)."""
     c = st.setdefault("curr", {})
     try:
-        cur_kmh = float((GAME / "maxkmh.txt").read_text().strip())
         cur_assist = float((GAME / "assist.txt").read_text().strip())
     except Exception:
-        cur_kmh, cur_assist = 60.0, 0.5
+        cur_assist = 0.5
     ema = c.get("ema")
     ema = score if ema is None else 0.8 * ema + 0.2 * score
     c["ema"] = ema
     t_assist = float(np.clip(0.6 - 0.45 * min(ema, 2114) / 2114, 0.15, 0.6))
-    t_kmh = float(np.clip(50 + ema / 40, 50, 110))
     assist = float(np.clip(t_assist, cur_assist - 0.03, cur_assist + 0.03))
-    kmh = int(round(np.clip(t_kmh, cur_kmh - 4, cur_kmh + 4)))
+    cap = int(c.get("cap", STAGE["start"]))
+    if c.get("streak", 0) >= STAGE["need"] and cap < STAGE["max"]:
+        cap += STAGE["step"]
+        c["streak"] = 0
+        log(f"LEHRPLAN: {STAGE['need']} saubere Fahrten in Folge -> Stufe hoch auf {cap} km/h")
+    elif c.get("bad", 0) >= 6 and cap > STAGE["start"]:
+        cap -= STAGE["step"]
+        c["bad"] = 0
+        log(f"LEHRPLAN: zu viele Fehlstarts -> Stufe zurueck auf {cap} km/h")
+    c["cap"] = cap
     (GAME / "assist.txt").write_text(f"{assist:.2f}\n")
-    (GAME / "maxkmh.txt").write_text(f"{kmh}\n")
-    return assist, kmh
+    (GAME / "maxkmh.txt").write_text(f"{cap}\n")
+    return assist, cap
 
 def gen_cycle():
     """Generationen: Champion 4 Versuche -> Herausforderer trainieren -> 4 Versuche -> Vergleich"""
@@ -409,6 +445,9 @@ def gen_cycle():
         log(f"Versuch fertig: {e['model']} ({tag}) | {e['prog']:.0f} m in {e['time']:.0f} s | {e['reason']} | Punkte {ep_score(e):.0f}")
         if e["model"] != want:
             continue
+        q = stage_track(st, e)
+        log(f"  Spur {q['lat']:.2f} m neben der Mitte, {q['lane']:.0%} in der Spur, Crashs {q['crashes']} | "
+            f"saubere Fahrten in Folge {st['curr'].get('streak', 0)}/{STAGE['need']} (Stufe {st['curr'].get('cap', STAGE['start'])} km/h)")
         g[g["phase"]].append(ep_score(e))
     key = g["phase"]
     if len(g[key]) < GEN_RUNS:
@@ -443,7 +482,7 @@ def gen_cycle():
         else:
             log(f"Herausforderer {g['candidate']} verworfen: {km:.0f} vs Champion {cm:.0f}")
         assist, kmh = curriculum(st, max(cm, km))
-        log(f"Lehrplan: Tempolimit jetzt {kmh} km/h (Koennen geglaettet {st['curr']['ema']:.0f})")
+        log(f"Lehrplan: Tempolimit jetzt {kmh} km/h (Stufe), Stuetzraeder {assist:.0%}")
         g["n"] += 1
         g.update(phase="champ", champ=[], cand=[], conf=[], candidate=None)
         (GAME / "gen.txt").write_text(f"{g['n']}\n")   # neue Startpunkte fuer die neue Generation

@@ -1,8 +1,8 @@
 {
  "champion": "apex_v430",
- "champion_score": -41.6174933775455,
+ "champion_score": 2356.358875535879,
  "candidate": null,
- "version": 431,
+ "version": 433,
  "history": [
   {
    "zeit": 1797179390.7801154,
@@ -395,11 +395,14 @@
   "champ": [],
   "cand": [],
   "candidate": null,
-  "n": 151,
-  "seen": 2287,
+  "n": 152,
+  "seen": 2309,
   "conf": []
  },
  "curr": {
-  "ema": 513.5017696332905
+  "ema": 892.5713377387578,
+  "cap": 30,
+  "streak": 0,
+  "bad": 0
  }
 }

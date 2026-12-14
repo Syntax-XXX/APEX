@@ -53,10 +53,20 @@ def game_running():
     return bool(subprocess.run(["pgrep", "-f", "BeamNG.drive.x64"], capture_output=True).stdout)
 
 
+def start_lua():
+    """APEX starten; im Kamera-Modus (apex/vision.txt = an) zusaetzlich die Vision-Verbindung oeffnen"""
+    try:
+        vis = open(f"{GAME}/vision.txt").read().strip()
+    except Exception:
+        vis = "aus"
+    extra = {"an": "r = r .. ' | ' .. apex.vision(true) ", "zuschauen": "r = r .. ' | ' .. apex.vision('zuschauen') "}.get(vis, "")
+    return "local r = apex.start({free=true}) " + extra + "return r"
+
+
 def start_training():
     call("load_extension", json.dumps({"name": "apex"}))
     time.sleep(1)
-    return lua("return apex.start({free=true})")
+    return lua(start_lua())
 
 
 def restart_game(reason):
@@ -184,7 +194,7 @@ while True:
                     log(f"AUTO-RESET: {r}")
                 else:
                     lua("return apex.stop()"); time.sleep(1)
-                    log(f"AUTO-NEUSTART von APEX: {lua('return apex.start({free=true})')}")
+                    log(f"AUTO-NEUSTART von APEX: {lua(start_lua())}")
                 last["stuck"] = 0
         else:
             ok("steht"); last["stuck"] = 0
