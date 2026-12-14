@@ -76,8 +76,8 @@ class ExamLoop:
         if self.rotate > 0 and self.phase in ("watch", "drive"):
             m = max(0, round((self.switch_at - now) / 60))
             if self.phase == "drive":
-                return f"WECHSEL-MODUS: Kamera-Netz faehrt + lernt | APEX wieder in {m} min"
-            return f"WECHSEL-MODUS: APEX faehrt, Kamera-Netz lernt mit | Kamera-Netz wieder in {m} min"
+                return f"Wechsel-Modus: Kamera-Netz faehrt + lernt | APEX wieder in {m} min"
+            return f"Wechsel-Modus: APEX faehrt, Kamera-Netz lernt mit | Kamera-Netz wieder in {m} min"
         if self.phase == "exam":
             return f"PRUEFUNG laeuft: Fahrt {len(self.runs) + 1}/{RUNS} (Kamera-Netz faehrt allein)"
         if self.phase == "drive":
