@@ -8,7 +8,7 @@ Alle INTERVAL Minuten:
   3. Exportiert apex_vN.json und schreibt apex/current.txt -> APEX laedt es beim naechsten Versuch.
 python src/selftrain.py [minuten=20] [--once]
 """
-import json, sys, time, glob, datetime, os
+import json, sys, time, glob, datetime, os, math
 from pathlib import Path
 import numpy as np
 import torch, torch.nn as nn
@@ -22,7 +22,7 @@ dev = torch.device("cuda:1" if torch.cuda.device_count() > 1 else ("cuda" if tor
 # ---- Grenzen / Hyperparameter ----
 INTERVAL = float(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1][0].isdigit() else 20
 GAMMA = 0.97            # pro 0,1 s  -> Horizont ~3 s
-PENALTY = {"Crash": 60, "Abflug": 60, "von der Strasse": 60, "Ueberschlag": 60, "Getriebe": 60, "falsche Richtung": 40, "falsche Spur": 40, "festgesteckt": 30, "zu langsam": 30, "steht": 30, "Motor springt nicht an": 0, "Zeitlimit": 0}
+PENALTY = {"Crash": 60, "Abflug": 60, "von der Strasse": 60, "Ueberschlag": 60, "Getriebe": 60, "falsche Richtung": 40, "falsche Spur": 40, "festgesteckt": 30, "zu langsam": 30, "steht": 50, "Motor springt nicht an": 0, "Zeitlimit": 0}
 BETA = 1.0              # Temperatur der Gewichtung (in Std-Abweichungen)
 W_MAX = 20.0            # max. Gewicht pro Sample
 MAX_SELF = 300_000      # nur die neuesten eigenen Samples (Speicher/Tempo)
@@ -31,7 +31,8 @@ MIN_SELF = 300          # erst trainieren, wenn genug eigene Fahrt da ist
 MIN_EVAL = 1            # Bewertungsversuche pro Modell vor Urteil
 EPOCHS = 3               # behutsam: nur kleine Schritte weg vom Champion
 NF_BASE = 40
-NF = 68                 # v3: 40 Basis + 16 Fuehler + 3 Autos x3 + letzte Aktion x3
+NF_V3 = 68              # v3: 40 Basis + 16 Fuehler + 3 Autos x3 + letzte Aktion x3
+NF = 100                # v5: + 16 Zwischen-Fuehler (32 rundherum) + Auto-Radar 16 Sektoren
 
 def log(m):
     line = f"{datetime.datetime.now():%H:%M:%S} {m}"
@@ -39,14 +40,31 @@ def log(m):
     LOG.parent.mkdir(exist_ok=True)
     open(LOG, "a").write(line + "\n")
 
+NOUT = 8          # st, th, br, cl, 3x Schalten, rueckwaerts (v4)
+RV_BIAS0 = -4.0   # neuer Rueckwaerts-Ausgang startet bei ~2 % -> faehrt anfangs nie von sich aus rueckwaerts
+
 class Net(nn.Module):
-    def __init__(s, n, H):
+    def __init__(s, n, H, nout=NOUT):
         super().__init__()
         s.body = nn.Sequential(nn.Linear(n, H), nn.ReLU(), nn.Dropout(0.1), nn.Linear(H, H), nn.ReLU(), nn.Dropout(0.1), nn.Linear(H, H // 2), nn.ReLU())
-        s.head = nn.Linear(H // 2, 7)
-    def forward(s, x):
+        s.head = nn.Linear(H // 2, nout)
+    def forward_all(s, x):
         o = s.head(s.body(x))
-        return torch.tanh(o[:, 0]), torch.sigmoid(o[:, 1]), torch.sigmoid(o[:, 2]), torch.sigmoid(o[:, 3]), o[:, 4:7]
+        rv = torch.sigmoid(o[:, 7]) if o.shape[1] > 7 else torch.zeros_like(o[:, 0])
+        return torch.tanh(o[:, 0]), torch.sigmoid(o[:, 1]), torch.sigmoid(o[:, 2]), torch.sigmoid(o[:, 3]), o[:, 4:7], rv
+    def forward(s, x):
+        return s.forward_all(x)[:5]
+
+def upgrade_state(sd):
+    """7-Ausgang-Netz -> 8 (Rueckwaerts-Ausgang: Gewichte 0, Bias RV_BIAS0). Uebrige Ausgaben bleiben identisch."""
+    w, b = sd["head.weight"], sd["head.bias"]
+    if w.shape[0] >= NOUT:
+        return sd
+    sd = dict(sd)
+    w2 = torch.zeros(NOUT, w.shape[1], dtype=w.dtype, device=w.device); w2[:w.shape[0]] = w
+    b2 = torch.full((NOUT,), RV_BIAS0, dtype=b.dtype, device=b.device); b2[:b.shape[0]] = b
+    sd["head.weight"], sd["head.bias"] = w2, b2
+    return sd
 
 class VNet(nn.Module):
     def __init__(s, n):
@@ -56,18 +74,58 @@ class VNet(nn.Module):
 
 PAD_EXTRA = [1.0] * 16 + [1.0, 0.0, 0.0] * 3   # freie Sicht, kein Auto
 
+def _sector(ex, ey):
+    """Radar-Sektor 0..15 (0 = vorne, 4 = links, 8 = hinten, 12 = rechts) - identisch zu apex.lua"""
+    return int(math.floor(math.atan2(ey, ex) / (math.pi / 8) + 0.5)) % 16
+
+def _v5_extra(v3):
+    """aus einer v3-Zeile (68) die v5-Zusaetze naeherungsweise: Zwischen-Fuehler = naeherer Nachbar,
+    Radar aus den 3 gespeicherten Autos (ex/50, ey/20, closing/20; (1,0,0) = kein Auto)"""
+    rays = v3[NF_BASE:NF_BASE + 16]
+    mid = [min(rays[j], rays[(j + 1) % 16]) for j in range(16)]
+    radar = [1.0] * 16
+    for k in range(3):
+        a, b, c = v3[56 + 3 * k], v3[57 + 3 * k], v3[58 + 3 * k]
+        if a == 1.0 and b == 0.0 and c == 0.0:
+            continue
+        ex, ey = a * 50, b * 20
+        d = math.hypot(ex, ey)
+        if d < 50:
+            sct = _sector(ex, ey)
+            radar[sct] = min(radar[sct], d / 50)
+    return mid + radar
+
 def pad_row(feats, st, th, br):
-    """alte 40er-Zeile -> 68 (Fuehler frei, keine Autos, letzte Aktion ~ aktuelle)"""
-    return feats[:NF_BASE] + PAD_EXTRA + [st, th, br]
+    """alte Zeile (40 oder 68) -> NF=100 (40: Fuehler frei, keine Autos, letzte Aktion ~ aktuelle)"""
+    feats = list(feats)
+    if len(feats) < NF_V3:
+        feats = feats[:NF_BASE] + PAD_EXTRA + [st, th, br]
+    feats = feats[:NF_V3]
+    return feats + _v5_extra(feats)
 
 def pad_feats(F, A):
-    """F (n,40), A (n,>=3: st,th,br) -> (n,68)"""
+    """F (n,40|68), A (n,>=3: st,th,br) -> (n,NF=100), vektorisiert wie pad_row"""
+    F = np.asarray(F, dtype=np.float32)
     if F.shape[1] >= NF:
         return F[:, :NF]
     n = len(F)
-    extra = np.tile(np.array(PAD_EXTRA, dtype=np.float32), (n, 1))
-    prev = np.vstack([A[:1, :3], A[:-1, :3]]).astype(np.float32)   # vorherige Aktion
-    return np.hstack([F[:, :NF_BASE], extra, prev]).astype(np.float32)
+    if F.shape[1] < NF_V3:
+        extra = np.tile(np.array(PAD_EXTRA, dtype=np.float32), (n, 1))
+        prev = np.vstack([A[:1, :3], A[:-1, :3]]).astype(np.float32)   # vorherige Aktion
+        F = np.hstack([F[:, :NF_BASE], extra, prev]).astype(np.float32)
+    F = F[:, :NF_V3]
+    rays = F[:, NF_BASE:NF_BASE + 16]
+    mid = np.minimum(rays, np.roll(rays, -1, axis=1))
+    radar = np.ones((n, 16), np.float32)
+    for k in range(3):
+        a, b, c = F[:, 56 + 3 * k], F[:, 57 + 3 * k], F[:, 58 + 3 * k]
+        ex, ey = a * 50, b * 20
+        d = np.hypot(ex, ey)
+        ok = ~((a == 1) & (b == 0) & (c == 0)) & (d < 50)
+        sct = np.floor(np.arctan2(ey, ex) / (np.pi / 8) + 0.5).astype(int) % 16
+        idx = np.nonzero(ok)[0]
+        radar[idx, sct[idx]] = np.minimum(radar[idx, sct[idx]], d[idx] / 50)
+    return np.hstack([F, mid, radar]).astype(np.float32)
 
 def load_state():
     if STATE.exists(): return json.load(open(STATE))
@@ -86,10 +144,18 @@ def _parse_line(line, cur, out):
     p = line.rstrip("\n").split(",")
     if p[0] == "S" and len(p) >= 12 + NF_BASE:
         key = (p[1], p[2])
-        e = cur.setdefault(key, {"model": p[2], "eval": p[6] == "1", "rows": []})
+        e = cur.setdefault(key, {"model": p[2], "eval": p[6] == "1", "rows": [], "rv": []})
+        n = len(p) - 12                      # Zeilen-Version an der Laenge erkennen (v2: 40, v3: 68, v4: 68+rv, v5: 100+rv)
+        if n in (NF + 1, NF_V3 + 1):
+            nfe, has_rv = n - 1, True
+        elif n in (NF, NF_V3):
+            nfe, has_rv = n, False
+        else:
+            nfe, has_rv = NF_BASE, False
         try:
             act = [float(x) for x in (p[3], p[4], p[5], p[7], p[8], p[9], p[10], p[11])]
-            feats = [float(x) for x in p[12:12 + NF]]
+            feats = [float(x) for x in p[12:12 + nfe]]
+            rv = float(p[12 + nfe]) if has_rv else 0.0
         except ValueError:
             return
         if len(feats) < NF:
@@ -99,12 +165,14 @@ def _parse_line(line, cur, out):
                 and all(abs(x) < 1e4 for x in feats) and abs(act[1]) < 1e6):
             return
         e["rows"].append(act + feats)
+        e["rv"].append(rv)                   # v4: Rueckwaerts-Aktion (letzte Spalte)
     elif p[0] == "END" and len(p) >= 7:
         key = (p[1], p[2])
         e = cur.pop(key, None)
         if e and len(e["rows"]) > 5:
             e["reason"], e["prog"], e["time"] = p[5], float(p[4]), float(p[3])
             e["rows"] = np.array(e["rows"], dtype=np.float32)
+            e["rv"] = np.array(e["rv"], dtype=np.float32)
             out.append(e)
 
 def read_runs(cached=True):
@@ -207,7 +275,7 @@ def train_round(st, eps):
     Ys = torch.tensor(A_s, dtype=torch.float32, device=dev)  # st th br cl shc
     X = torch.cat([Xs, Xh]); Y = torch.cat([Ys, Yh]); W = torch.cat([w_self, w_h])
     W = W / W.mean()
-    net = Net(NF, H).to(dev); net.load_state_dict(ck["state"])
+    net = Net(NF, H).to(dev); net.load_state_dict(upgrade_state(ck["state"]))
     opt = torch.optim.AdamW(net.parameters(), 1e-4, weight_decay=1e-4)
     ce = nn.CrossEntropyLoss(reduction="none")
     net.train()
@@ -339,9 +407,18 @@ def gen_cycle():
         g.update(phase="cand", candidate=name, cand=[])
         set_current(name)
         log(f"Generation {g['n']}: Champion {st['champion']} Schnitt {st['champion_score']:.0f} -> Herausforderer {name} faehrt jetzt {GEN_RUNS} Versuche")
+    elif key == "cand" and robust(g["cand"]) > robust(g["champ"]) * 1.10:
+        # vorne -> Bestaetigungsrunde: noch GEN_RUNS Versuche (an einem Tag 49 Champions = zu viel Zufall)
+        g.update(phase="conf", conf=[])
+        log(f"Herausforderer {g['candidate']} vorne ({robust(g['cand']):.0f} vs {robust(g['champ']):.0f}) -> Bestaetigungsrunde {GEN_RUNS} Versuche")
     else:
-        cm, km = robust(g["champ"]), robust(g["cand"])
-        if km > cm * 1.10:   # mind. 10 % besser, sonst Zufall
+        cm = robust(g["champ"])
+        if key == "conf":
+            km = robust(g["cand"] + g["conf"])
+            win = km > cm * 1.10 and robust(g["conf"]) > cm        # auch die Bestaetigung allein muss besser sein
+        else:
+            km = robust(g["cand"]); win = False
+        if win:
             log(f"NEUER CHAMPION {g['candidate']}: {km:.0f} vs {cm:.0f} (alt {st['champion']})")
             st["history"].append({"zeit": time.time(), "champion": g["candidate"], "score": km})
             import shutil; (ROOT / "models" / "champions").mkdir(exist_ok=True)
@@ -352,7 +429,7 @@ def gen_cycle():
         assist, kmh = curriculum(st, max(cm, km))
         log(f"Lehrplan: Tempolimit jetzt {kmh} km/h (Koennen geglaettet {st['curr']['ema']:.0f})")
         g["n"] += 1
-        g.update(phase="champ", champ=[], cand=[], candidate=None)
+        g.update(phase="champ", champ=[], cand=[], conf=[], candidate=None)
         (GAME / "gen.txt").write_text(f"{g['n']}\n")   # neue Startpunkte fuer die neue Generation
         set_current(st["champion"])
         log(f"Generation {g['n']}: Champion {st['champion']} faehrt {GEN_RUNS} Versuche | Stuetzraeder {assist:.0%}")

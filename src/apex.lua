@@ -305,6 +305,32 @@ local function features(pos, fx, fy, vel, yaw)
   end
   -- v3: Kurzzeitgedaechtnis = letzte ausgefuehrte Aktion
   f[#f + 1] = O.prevSt or 0; f[#f + 1] = O.prevTh or 0; f[#f + 1] = O.prevBr or 0
+  -- v5: 16 weitere Fuehler genau zwischen den alten -> 32 rundherum (alle 11,25 Grad)
+  O.rays2 = O.rays2 or {}
+  for i = 0, 15 do
+    local a = (i + 0.5) * math.pi / 8
+    local ca, sa = math.cos(a), math.sin(a)
+    local dir = vec3(fx * ca - fy * sa, fx * sa + fy * ca, 0)
+    local dist = castRayStatic(o, dir, 50) or 50
+    O.rays2[i + 1] = dist
+    f[#f + 1] = math.min(dist, 50) / 50
+  end
+  -- v5: Auto-Radar rundherum: 16 Sektoren (1 = vorne, 5 = links, 9 = hinten, 13 = rechts), naechstes Fahrzeug 0..50 m
+  local radar = {}
+  for k = 1, 16 do radar[k] = 50 end
+  for i = 0, be:getObjectCount() - 1 do
+    local ob = be:getObject(i)
+    if ob and ob:getID() ~= myId then
+      local ex2, ey2 = toEgo(V(ob:getPosition()) - pos, fx, fy)
+      local dd = math.sqrt(ex2 * ex2 + ey2 * ey2)
+      if dd < 50 then
+        local k = math.floor(math.atan2(ey2, ex2) / (math.pi / 8) + 0.5) % 16 + 1
+        if dd < radar[k] then radar[k] = dd end
+      end
+    end
+  end
+  O.radar = radar
+  for k = 1, 16 do f[#f + 1] = radar[k] / 50 end
   -- Kurve voraus (fuer Overlay): staerkster Querversatz-Winkel in 20..80 m
   local sharp = 0
   for k = 4, 9 do sharp = math.max(sharp, math.abs(math.atan2(road[2 * k], road[2 * k - 1]))) end
@@ -421,15 +447,29 @@ local function drawOverlay()
     if mode == "fahrt" then
       im.TextColored((O.v or 0) > (O.vlim or 999) and RED or GREEN, string.format("Kurven-Limit %.0f km/h%s", math.min(O.vlim or 0, 999), O.slide and "    RUTSCHT!" or ""))
     end
-    local r = O.rays
+    local r, r2 = O.rays, O.rays2
     if r and #r >= 16 then
-      local function mn(a, b, c) return math.min(r[a], r[b], r[c]) end
+      local function mn(a, b, c)
+        local m = math.min(r[a], r[b], r[c])
+        if r2 and #r2 >= 16 then m = math.min(m, r2[a], r2[b]) end   -- v5: auch Zwischen-Fuehler
+        return m
+      end
       local fv, lv, rv, hv = mn(16, 1, 2), mn(4, 5, 6), mn(12, 13, 14), mn(8, 9, 10)
-      im.Text("Fuehler:"); im.SameLine()
+      im.Text((r2 and #r2 >= 16) and "32 Fuehler:" or "Fuehler:"); im.SameLine()
       im.TextColored(rayCol(fv), string.format("vorne %2.0f m", fv)); im.SameLine()
       im.TextColored(rayCol(lv), string.format("  links %2.0f m", lv)); im.SameLine()
       im.TextColored(rayCol(rv), string.format("  rechts %2.0f m", rv)); im.SameLine()
       im.TextColored(rayCol(hv), string.format("  hinten %2.0f m", hv))
+    end
+    local rd = O.radar
+    if rd and #rd >= 16 then
+      local function rm(a, b, c) return math.min(rd[a], rd[b], rd[c]) end
+      local q = { { "vorne", rm(16, 1, 2) }, { "links", rm(4, 5, 6) }, { "rechts", rm(12, 13, 14) }, { "hinten", rm(8, 9, 10) } }
+      im.Text("Auto-Radar:"); im.SameLine()
+      for qi, e in ipairs(q) do
+        im.TextColored(e[2] < 10 and RED or (e[2] < 25 and YELLOW or GREY), e[2] < 50 and string.format("%s %2.0f m", e[1], e[2]) or (e[1] .. " frei"))
+        if qi < 4 then im.SameLine() end
+      end
     end
     local c = O.nearCar
     if c then
@@ -438,7 +478,8 @@ local function drawOverlay()
     else im.TextColored(GREY, "Keine Autos in der Naehe") end
     if O.lead then im.TextColored(YELLOW, string.format("Auto vor mir: %.0f m (naehert sich %.0f km/h)", O.lead.d, O.lead.c * 3.6)) end
     if O.wrongLane then im.TextColored(RED, string.format("FALSCHE SPUR! (%.1f s)", O.wrongLaneT or 0)) end
-    if O.rev then im.TextColored(YELLOW, string.format("Blockiert -> setze zurueck (%d/2)", O.revN or 0)) end
+    if O.rev then im.TextColored(YELLOW, string.format("Rueckwaerts (%s) %d/3", O.rev.by or "?", O.revN or 0)) end
+    if (O.rvNet or 0) > 0.2 and not O.rev then im.TextColored(GREY, string.format("Netz will rueckwaerts: %d %%", math.floor(O.rvNet * 100))) end
 
     -- ===== Versuch =====
     if mode == "fahrt" then
@@ -841,6 +882,9 @@ local function onUpdate(dtReal, dtSim)
   local cl = 1 / (1 + math.exp(-o[4]))
   local sh = (o[5] > o[6] and o[5] > o[7]) and -1 or ((o[7] > o[6] and o[7] > o[5]) and 1 or 0)
   O.v, O.lat, O.sh, O.launch, O.cl = v * 3.6, latE, sh, false, cl
+  -- v4: 8. Ausgang = will rueckwaerts (alte 7er-Netze: nie)
+  local rv = (o[8] ~= nil) and 1 / (1 + math.exp(-o[8])) or 0
+  O.rvNet, O.thNet = rv, th
 
   if mode == "fahrt" then
     -- Stuetzraeder: Pure-Pursuit-Spurhalter lenkt anteilig mit
@@ -869,14 +913,19 @@ local function onUpdate(dtReal, dtSim)
     if not O.rev and not SQ and v < 0.8 then
       local pushing = th > 0.3 and not O.lead
       local behind = O.lead and O.lead.d < 9
-      if pushing or behind then O.blockT = (O.blockT or 0) + dt else O.blockT = 0 end
-      if (pushing and O.blockT > 3) or (behind and O.blockT > 6) then
+      local wall = O.rays and (O.rays[1] or 50) < 3.0          -- Wand/Leitplanke direkt vorne
+      if pushing or behind or wall then O.blockT = (O.blockT or 0) + dt else O.blockT = 0 end
+      if (pushing and O.blockT > 3) or ((behind or wall) and O.blockT > 2.5) then
         O.revN = (O.revN or 0) + 1
         O.blockT = 0
-        if O.revN >= 2 then O.stuckOut = true      -- 2 statt 3 Befreiungsversuche: festgesteckt kostete 12 % der Zeit
-        else O.rev = { t = 0, startPos = pos }; S.reverses = (S.reverses or 0) + 1 end
+        if O.revN >= 4 then O.stuckOut = true      -- nach 3 Rueckwaerts-Versuchen aufgeben
+        else O.rev = { t = 0, startPos = pos, by = "Regel" }; S.reverses = (S.reverses or 0) + 1 end
       end
     elseif v >= 0.8 then O.blockT = 0 end
+    -- v4: das Netz darf selbst rueckwaerts fahren (nur fast im Stand) - lernt es aus den Regel-Manoevern
+    if not O.rev and not SQ and v < 1.5 and rv > 0.5 and clock > 2 then
+      O.rev = { t = 0, startPos = pos, by = "Netz" }; S.netReverses = (S.netReverses or 0) + 1
+    end
     -- Notfall-Anfahrhilfe: nur wenn APEX > 3 s steht. Schleifende Kupplung nach Drehzahl.
     if v < 1.0 then S.standT = (S.standT or 0) + dt else S.standT = 0 end
     if not O.rev and v < 1.0 and gear <= 0 and clock - lastShift > 0.4 then shiftTo(1); lastShift = clock end
@@ -911,9 +960,24 @@ local function onUpdate(dtReal, dtSim)
       O.rev.t = O.rev.t + dt
       if gear ~= -1 and not SQ then shiftTo(-1) end
       local moved = (pos - O.rev.startPos):length()
-      st = clamp(-(O.pp or 0), -0.6, 0.6)          -- beim Zuruecksetzen gegenlenken -> danach besser ausgerichtet
-      if gear == -1 and not SQ then th, br = 0.35, 0 else th, br = 0, 0 end
-      if O.rev.t > 4.5 or moved > 6 then
+      local stRule = clamp(-(O.pp or 0), -0.6, 0.6)          -- gegenlenken -> danach besser ausgerichtet
+      local thRev = 0.35
+      if O.rev.by == "Netz" then
+        st = clamp((1 - P.assist) * (O.netSt or 0) + P.assist * stRule, -0.7, 0.7)
+        thRev = clamp(O.thNet or 0.35, 0.3, 0.5)
+      else
+        st = stRule
+      end
+      if gear == -1 and not SQ then
+        th, br = thRev, 0
+        cl = clamp(1 - ((E.rpm or 0) - 1500) / 1500, 0, 1)   -- Kupplung schleifen lassen wie beim Anfahren
+        if v > 2.2 then th, br = 0, clamp((v - 2.2) * 0.4, 0.1, 0.6); cl = 1 end   -- max ~8 km/h rueckwaerts
+      else th, br = 0, 0 end
+      -- hinten frei? (Wand-Fuehler hinten / Auto hinter mir)
+      local rearBlocked = (O.rays and (O.rays[9] or 50) < 3.0) or (O.rearCar or 99) < 5.5
+      local done = O.rev.t > 6 or moved > 8 or (rearBlocked and O.rev.t > 0.3)
+      if O.rev.by == "Netz" and rv < 0.3 and O.rev.t > 1.0 then done = true end
+      if done then
         O.rev = nil; th, br = 0, 0.6
         shiftTo(1)
       end
@@ -937,7 +1001,7 @@ local function onUpdate(dtReal, dtSim)
       O.starting = 0
     end
     -- Erkundung (nicht in Bewertungsversuchen)
-    if P.learn and not isEval then
+    if P.learn and not isEval and not O.rev then   -- kein Zufallsgas beim Zuruecksetzen
       NZ.t = NZ.t + dt
       if NZ.t > 0.4 then NZ.t = 0; NZ.st = gauss() * P.noiseSt; NZ.th = gauss() * P.noiseTh end
       th = clamp(th + NZ.th, 0, 1)
@@ -967,6 +1031,7 @@ local function onUpdate(dtReal, dtSim)
     if O.slide then th = th * (1 - w) end
     -- Abstandshalter: Fahrzeug vor mir auf meiner Spur?
     O.lead = nil
+    local rearC
     local myId = veh:getID()
     for i = 0, be:getObjectCount() - 1 do
       local o = be:getObject(i)
@@ -978,9 +1043,11 @@ local function onUpdate(dtReal, dtSim)
           local closing = v - (ov.x * fx + ov.y * fy)          -- Annaeherung m/s
           if not O.lead or ex2 < O.lead.d then O.lead = { d = ex2, c = closing } end
         end
+        if ex2 < -1 and ex2 > -12 and math.abs(ey2) < 2.4 then rearC = math.min(rearC or 99, -ex2) end
       end
     end
-    if O.lead then
+    O.rearCar = rearC
+    if O.lead and not O.rev then        -- beim Zuruecksetzen NICHT wegen des Autos vorne bremsen (war der Haenger)
       local gap = O.lead.d - 6
       local safe = math.max(4, v * 1.2)                             -- ~1,2 s Abstand
       local need = O.lead.c > 0 and (O.lead.c * O.lead.c) / (2 * math.max(gap, 1)) or 0  -- noetige Verzoegerung
@@ -991,7 +1058,7 @@ local function onUpdate(dtReal, dtSim)
       end
     end
     -- Mindestgas bei niedrigem Tempo (ausser APEX will bremsen)
-    if v < 8.3 and br < 0.2 and not O.launch and not O.lead and (O.vlim or 999) > 15 then th = math.max(th, 0.4) end
+    if v < 8.3 and br < 0.2 and not O.launch and not O.rev and not O.lead and (O.vlim or 999) > 15 then th = math.max(th, 0.4) end
     -- Runterschalten wenn Drehzahl zu tief
     if not SQ and not O.launch and gear > 1 and v > 3 and (E.rpm or 9999) < 1700 and clock - lastShift > P.shiftCooldown then
       shiftTo(gear - 1); S.shifts = S.shifts + 1; S.ruleShifts = S.ruleShifts + 1; O.shiftBy = "Regel"; lastShift = clock
@@ -1021,7 +1088,7 @@ local function onUpdate(dtReal, dtSim)
       prevCum = c
     end
     -- Protokoll 10 Hz: features + ausgefuehrte Aktion
-    if P.learn and LOG and not O.rev then
+    if P.learn and LOG then             -- v4: auch Rueckwaerts-Manoever aufzeichnen (letzte Spalte rv)
       logAcc = logAcc + dt
       if logAcc >= 0.1 then
         logAcc = 0
@@ -1030,7 +1097,7 @@ local function onUpdate(dtReal, dtSim)
         local fs = {}
         for i = 1, #f do fs[i] = string.format("%.4f", f[i]) end
         logLine(string.format("S,%d,%s,%.2f,%.1f,%.2f,%d,%.3f,%.3f,%.3f,%.3f,%d,", A.n, modelName, clock, S.prog or 0, v,
-          isEval and 1 or 0, st, th, br, cl, shc) .. table.concat(fs, ","))
+          isEval and 1 or 0, st, th, br, cl, shc) .. table.concat(fs, ",") .. (O.rev and ",1" or ",0"))
       end
     end
   else -- Schatten: vergleichen

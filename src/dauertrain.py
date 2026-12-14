@@ -27,23 +27,40 @@ POLICY_DELAY = 2
 NSTEP = 3              # n-Schritt-Lernen: Belohnungen 3 Schritte (0,3 s) zusammen -> schnellere Rueckmeldung
 TAU = 0.005
 RELOAD_S = 60
-LO = torch.tensor([-1, 0, 0, 0], device=dev, dtype=torch.float32)
-HI = torch.tensor([1, 1, 1, 1], device=dev, dtype=torch.float32)
+NA = 5                 # Aktionen: st, th, br, cl, rueckwaerts (v4)
+LO = torch.tensor([-1, 0, 0, 0, 0], device=dev, dtype=torch.float32)
+HI = torch.tensor([1, 1, 1, 1, 1], device=dev, dtype=torch.float32)
 
 
 class Critic(nn.Module):
     def __init__(s):
         super().__init__()
-        mk = lambda: nn.Sequential(nn.Linear(NF + 4, 256), nn.ReLU(), nn.Linear(256, 256), nn.ReLU(), nn.Linear(256, 1))
+        mk = lambda: nn.Sequential(nn.Linear(NF + NA, 256), nn.ReLU(), nn.Linear(256, 256), nn.ReLU(), nn.Linear(256, 1))
         s.q1, s.q2 = mk(), mk()
     def forward(s, x, a):
         z = torch.cat([x, a], 1)
         return s.q1(z)[:, 0], s.q2(z)[:, 0]
 
 
-def act4(net, x):
-    st, th, br, cl, sh = net(x)
-    return torch.stack([st, th, br, cl], 1), sh
+def act5(net, x):
+    st, th, br, cl, sh, rv = net.forward_all(x)
+    return torch.stack([st, th, br, cl, rv], 1), sh
+
+
+def expand_critic_state(sd, nf_old=None):
+    """alter Kritiker (nf_old Merkmale, 4|5 Aktionen) -> NF Merkmale + NA Aktionen.
+    Neue Spalten Gewicht 0 = gleiches Q, Wissen bleibt. Aktions-Spalten wandern hinter die neuen Merkmale."""
+    nf_old = NF if nf_old is None else nf_old
+    sd = dict(sd)
+    for k in ("q1.0.weight", "q2.0.weight"):
+        w = sd[k]
+        if w.shape[1] < NF + NA:
+            na_old = w.shape[1] - nf_old
+            w2 = torch.zeros(w.shape[0], NF + NA, dtype=w.dtype, device=w.device)
+            w2[:, :nf_old] = w[:, :nf_old]
+            w2[:, NF:NF + na_old] = w[:, nf_old:]
+            sd[k] = w2
+    return sd
 
 
 def build_replay(mu, sd):
@@ -80,7 +97,10 @@ def build_replay(mu, sd):
         pr = np.ones(len(r))
         if pen > 0:
             pr[max(0, len(r) - 30):] = 4.0
-        X.append(f); X2.append(f[nxt]); A.append(r[:, 3:7]); R.append(Rn); D.append(done); SH.append(r[:, 7]); PR.append(pr); GN.append(disc)
+        rv = e.get("rv")
+        rv = rv if rv is not None and len(rv) == len(r) else np.zeros(len(r), np.float32)
+        pr[rv > 0.5] *= 3.0                       # seltene Rueckwaerts-Momente oefter ueben
+        X.append(f); X2.append(f[nxt]); A.append(np.column_stack([r[:, 3:7], rv])); R.append(Rn); D.append(done); SH.append(r[:, 7]); PR.append(pr); GN.append(disc)
     if not X:
         return None, len(eps)
     cat = lambda L: np.concatenate(L).astype(np.float32)
@@ -95,15 +115,15 @@ def main():
     st = S.load_state()
     ck = torch.load(S.ROOT / "models" / f"{st['champion']}.pt", weights_only=False)
     mu, sd, H = ck["mu"], np.maximum(ck["sd"], 0.1), ck["H"]   # Mindest-Streuung: seltene Eingaenge explodieren sonst
-    actor = S.Net(NF, H).to(dev); actor.load_state_dict(ck["state"])
+    actor = S.Net(NF, H).to(dev); actor.load_state_dict(S.upgrade_state(ck["state"]))
     actor_t = copy.deepcopy(actor)
     critic = Critic().to(dev)
     CK = S.ROOT / "models" / "critic.pt"            # Kritiker ueberlebt Neustarts
     if CK.exists():
         try:
             c = torch.load(CK, weights_only=False)
-            if c.get("nf") == NF and c.get("nstep") == NSTEP:
-                critic.load_state_dict(c["state"]); S.log("Kritiker geladen (Wissen von vorher)")
+            if c.get("nf") in (NF, S.NF_V3) and c.get("nstep") == NSTEP:
+                critic.load_state_dict(expand_critic_state(c["state"], nf_old=c["nf"])); S.log("Kritiker geladen (Wissen von vorher)")
         except Exception as ex:
             S.log(f"Kritiker nicht ladbar ({ex!r}) - neu")
     critic_t = copy.deepcopy(critic)
@@ -153,7 +173,7 @@ def main():
     while True:
         if STOP[0]:                                   # SIGTERM: Kritiker sichern, dann sauber beenden
             if "lc" in locals() and torch.isfinite(lc):
-                torch.save({"state": critic.state_dict(), "nf": NF, "nstep": NSTEP}, CK)
+                torch.save({"state": critic.state_dict(), "nf": NF, "nstep": NSTEP, "na": NA}, CK)
             S.log(f"DAUER-TRAINER beendet (Kritiker gespeichert, {steps} Schritte)")
             sys.exit(0)
         if time.time() - t_status > 10:
@@ -170,10 +190,10 @@ def main():
                 S.gen_cycle()
                 after = S.load_state()
                 gb, ga = before.get("gen", {}), after.get("gen", {})
-                if gb.get("phase") == "cand" and ga.get("phase") == "champ" and after["champion"] == before["champion"]:
+                if gb.get("phase") in ("cand", "conf") and ga.get("phase") == "champ" and after["champion"] == before["champion"]:
                     # Herausforderer verloren -> Fahrer zurueck auf Champion
                     c2 = torch.load(S.ROOT / "models" / f"{after['champion']}.pt", weights_only=False)
-                    actor.load_state_dict(c2["state"]); actor_t.load_state_dict(c2["state"])
+                    actor.load_state_dict(S.upgrade_state(c2["state"])); actor_t.load_state_dict(S.upgrade_state(c2["state"]))
                     S.log(f"Fahrer zurueckgesetzt auf Champion {after['champion']} (Kritiker behalten Wissen)")
         if time.time() - last_reload > RELOAD_S or rb is None:
             last_reload = time.time()
@@ -186,7 +206,7 @@ def main():
         i = torch.multinomial(rb["p"], BATCH, replacement=True)
         x, a, r, x2, d, gn = rb["x"][i], rb["a"][i], rb["r"][i], rb["x2"][i], rb["d"][i], rb["g"][i]
         with torch.no_grad():
-            a2, _ = act4(actor_t, x2)
+            a2, _ = act5(actor_t, x2)
             a2 = torch.max(torch.min(a2 + (0.1 * torch.randn_like(a2)).clamp(-0.25, 0.25), HI), LO)
             q1t, q2t = critic_t(x2, a2)
             y = r + gn * (1 - d) * torch.min(q1t, q2t)
@@ -197,14 +217,15 @@ def main():
         lc_avg = 0.99 * lc_avg + 0.01 * lc.item()
         # --- Fahrer-Schritt
         if steps % POLICY_DELAY == 0:
-            pa, psh = act4(actor, x)
+            pa, psh = act5(actor, x)
             q = critic.q1(torch.cat([x, pa], 1))[:, 0]
             lam = ALPHA / q.abs().mean().detach().clamp(min=1e-3)
             w = torch.tensor([2.0, 1, 1, 1], device=dev)
-            bc = (((pa - a) ** 2) * w).mean()
+            w5 = torch.tensor([2.0, 1, 1, 1, 1], device=dev)
+            bc = (((pa - a) ** 2) * w5).mean()
             j = torch.randint(0, len(Xh), (BATCH // 2,), device=dev)
-            ha, hsh = act4(actor, Xh[j])
-            hbc = (((ha - Yh[j, :4]) ** 2) * w).mean() + 0.3 * ce(hsh, Yh[j, 4].long())
+            ha, hsh = act5(actor, Xh[j])
+            hbc = (((ha[:, :4] - Yh[j, :4]) ** 2) * w).mean() + 0.3 * ce(hsh, Yh[j, 4].long())
             la = -lam * q.mean() + bc + 0.3 * ce(psh, rb["sh"][i]) + HUMAN_W * hbc
             oa.zero_grad(); la.backward(); nn.utils.clip_grad_norm_(actor.parameters(), 5); oa.step()
             with torch.no_grad():
@@ -214,14 +235,14 @@ def main():
         if steps % 500 == 0 and (not torch.isfinite(lc) or any(not torch.isfinite(p).all() for p in actor.parameters())):
             S.log("WARNUNG: Training instabil (NaN) - Fahrer + Kritiker zurueck auf Champion")
             c2 = torch.load(S.ROOT / "models" / f"{S.load_state()['champion']}.pt", weights_only=False)
-            actor.load_state_dict(c2["state"]); actor_t.load_state_dict(c2["state"])
+            actor.load_state_dict(S.upgrade_state(c2["state"])); actor_t.load_state_dict(S.upgrade_state(c2["state"]))
             critic = Critic().to(dev); critic_t = copy.deepcopy(critic); oc = torch.optim.Adam(critic.parameters(), 3e-4)
             oa = torch.optim.Adam(actor.parameters(), 3e-5)
         if steps % 2000 == 0:
             s_rate = 2000 / (time.time() - t_rate); t_rate = time.time()
             if time.time() - t_save > 300 and torch.isfinite(lc):
                 t_save = time.time()
-                torch.save({"state": critic.state_dict(), "nf": NF, "nstep": NSTEP}, CK)
+                torch.save({"state": critic.state_dict(), "nf": NF, "nstep": NSTEP, "na": NA}, CK)
 
 
 STOP = [False]
