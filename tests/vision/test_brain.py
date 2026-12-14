@@ -21,7 +21,7 @@ def test_weights_packet():
     p = tap.weights_packet()
     assert p.startswith(b"W|") and len(p) < 8000             # LuaSocket: max 8192 Bytes je UDP-Paket
     d = json.loads(p[2:])
-    assert d["sizes"] == [96, 512, 512, 256, 8] and d["n"] == [16, 24, 24, 24]
+    assert d["sizes"] == [net.CHANNELS[4], 512, 512, 256, 8] and d["n"] == [16, 24, 24, 24]   # 320x160: 5 Faltungen
     shapes = [(len(m), len(m[0])) for m in d["w"]]
     assert shapes == [(16, 24), (24, 24), (24, 24), (24, 8)]
     assert d["q"] == 9 and max(abs(v) for m in d["w"] for r in m for v in r) == 9
@@ -46,3 +46,9 @@ def test_selection_prefers_strong_outgoing_weights():
         m.head[4].weight[:, 7] = 50.0          # Neuron 7 in "Denken 2" sehr wichtig machen
     tap = brain.BrainTap(m)
     assert 7 in tap.sel[3].tolist()
+
+def test_old_small_model_still_works_with_brain():
+    m = net.Student(h=64, w=128).eval()
+    tap = brain.BrainTap(m)
+    d = json.loads(tap.weights_packet()[2:])
+    assert d["sizes"][0] == 96 and m.cfg["convs"] == 4

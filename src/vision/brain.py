@@ -22,15 +22,16 @@ class BrainTap:
     def __init__(self, model, n_sel=N_SEL):
         self.m = model
         self.acts = {}
+        last = max(i for i, mod in enumerate(model.enc) if isinstance(mod, torch.nn.Conv2d))   # letzte Faltung
         self.hooks = [
-            model.enc[7].register_forward_hook(self._hook("conv")),      # ELU nach der 4. Faltung (B, 96, 4, 8)
+            model.enc[last + 1].register_forward_hook(self._hook("conv")),   # ELU nach der letzten Faltung (B, C, h, w)
             model.img_fc.register_forward_hook(self._hook("img")),       # (B, 512)
             model.head[1].register_forward_hook(self._hook("h1")),       # (B, 512)
             model.head[3].register_forward_hook(self._hook("h2")),       # (B, 256)
         ]
         with torch.no_grad():
             W_img = model.img_fc[0].weight.detach().float().cpu()                     # (512, 96*4*8)
-            n_img, n_ch = W_img.shape[0], model.enc[6].out_channels
+            n_img, n_ch = W_img.shape[0], model.enc[last].out_channels
             W_img_c = W_img.view(n_img, n_ch, -1).sum(-1)                              # (512, 96) je Kanal
             W_h0 = model.head[0].weight.detach().float().cpu()[:, :n_img]              # (512, 512) Sehen -> Denken 1
             W_h2 = model.head[2].weight.detach().float().cpu()                         # (256, 512)

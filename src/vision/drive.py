@@ -90,7 +90,7 @@ def log(msg):
 
 def load_cfg():
     # crop = (oben, unten, links, rechts) als Anteil des Fensters; hz = Bilder pro SPIEL-Sekunde (auch bei Zeitraffer gleich)
-    cfg = {"crop": [0.28, 0.80, 0.08, 0.92], "mid": [256, 128], "hz": 15, "window": "^BeamNG.drive - "}
+    cfg = {"crop": [0.28, 0.80, 0.08, 0.92], "mid": [net.W, net.H], "hz": 15, "window": "^BeamNG.drive - "}
     p = VD / "config.json"
     if p.exists():
         cfg.update(json.loads(p.read_text()))
@@ -314,7 +314,7 @@ def main():
         # Pruefung faellig? (laufende Mitlern-Fahrt wird dafuer beendet)
         res = None
         if ep is not None and not human:                       # nie, waehrend Elias faehrt
-            res = exam.tick(now, (model is not None) if exam.rotate > 0 else model_ready())
+            res = exam.tick(now, model_ready())     # Kamera-Netz faehrt erst ab 3000 Lernschritten + 30k Bildern
         if res == "switch":
             save_exam()
             if exam.phase == "drive":
@@ -356,8 +356,12 @@ def main():
             if ph not in ("watch", "mensch"):
                 link.send(proto.encode_config(c["cap"], c["eval"]))
             write_status(json.loads((VD / "status.json").read_text()).get("last") if (VD / "status.json").exists() else None)
-        ep.last = tele
         clock = float(tele["clock"])
+        if ep.frames > 0 and last_clock is not None and clock < last_clock - 1.0:   # APEX neu geladen (gleiche Nr.)
+            finish({"reason": "Neustart", "dist": ep.last["prog"] if ep.last else 0,
+                    "time": last_clock, "crashes": ep.last["crash"] if ep.last else 0})
+            continue
+        ep.last = tele
         # fester Takt nach SPIELZEIT: Soll-Zeitpunkte alle 1/hz Spielsekunden (auch bei Zeitraffer gleich viele Bilder
         # pro Spielsekunde); Verspaetung wird nicht nachgeholt (kein Bild-Stau)
         if last_clock is None or clock < last_clock - 1.0:

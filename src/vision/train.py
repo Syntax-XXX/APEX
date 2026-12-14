@@ -26,13 +26,15 @@ EPS = VD / "episodes"
 MD = VD / "models"
 LOGF = Path(os.environ.get("APEX_VISION_LOG", ROOT / "logs" / "vision.log"))
 DEV = os.environ.get("APEX_VISION_DEV") or ("cuda:1" if torch.cuda.device_count() > 1 else ("cuda" if torch.cuda.is_available() else "cpu"))
-BATCH = int(os.environ.get("APEX_VISION_BATCH", 256))
+BATCH = int(os.environ.get("APEX_VISION_BATCH", 128))      # 320x160-Bilder: 128 je Schritt (P100 teilt mit APEX)
 LR = 3e-4
 MIN_SAMPLES = int(os.environ.get("APEX_VISION_MIN", 1500))   # erst ab ~2 min Fahrt trainieren
 SAVE_EVERY = float(os.environ.get("APEX_VISION_SAVE", 90))  # s: neues Modell fuer den Fahrer
 SNAP_EVERY = 1800           # s: Sicherung
 KEEP_SNAPS = 8
-MAX_BYTES = 30_000_000_000   # Bildspeicher max. 30 GB, aelteste Fahrten zuerst weg
+MAX_BYTES = 25_000_000_000   # Bildspeicher max. 25 GB (~3 h Fahrt bei 320x160), aelteste Fahrten zuerst weg
+SHIFT = max(4, round(4 * net.W / 128))                  # Verschiebung beim Verfremden mit der Bildgroesse skalieren
+WARM = VD / "models_128x64" / "student_latest.pt"       # altes kleines Netz: Faltungs-Filter als Startwert
 STUDENT_W = 2.0
 STOP = False
 
@@ -94,7 +96,16 @@ def main():
         log(f"VISION-TRAINER: Schueler geladen (Schritt {step})")
     else:
         model, step = net.Student().to(DEV), 0
-        log("VISION-TRAINER: neuer Schueler")
+        log(f"VISION-TRAINER: neuer Schueler ({net.W}x{net.H})")
+        if WARM.exists():
+            try:
+                old = torch.load(WARM, map_location=DEV, weights_only=False)["state"]
+                own = model.state_dict()
+                take = {k: v for k, v in old.items() if k.startswith("enc.") and k in own and own[k].shape == v.shape}
+                model.load_state_dict(take, strict=False)
+                log(f"Startwerte: {len(take) // 2} Faltungs-Schichten vom alten 128x64-Netz uebernommen")
+            except Exception as ex:
+                log(f"WARNUNG: alte Startwerte nicht ladbar: {ex!r}")
     model.train()
     opt = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=1e-4)
     ds = store.Dataset(EPS, K=net.K, H=net.H, W=net.W)
@@ -129,7 +140,7 @@ def main():
         except queue.Empty:
             continue
         x = net.to_input(torch.from_numpy(b["img"]).to(DEV, non_blocking=True))
-        x = augment.augment(x, gen)
+        x = augment.augment(x, gen, max_shift=SHIFT)
         s = torch.from_numpy(b["scal"]).to(DEV)
         lab = torch.from_numpy(b["label"]).to(DEV)
         w = torch.from_numpy(np.where(b["teacher"] > 0, 1.0, STUDENT_W).astype(np.float32)).to(DEV)

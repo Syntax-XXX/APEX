@@ -21,8 +21,9 @@ local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
             maxRpm = 8000, ruleShiftUp = 0.80, crashDamage = 1000, restartOnCrash = true,
             slowKmh = 10, slowTime = 20, standTime = 25, maxTime = 480,
-            dayTime = 0.1,
-            camFwd = -0.14, camRight = -0.31, camUp = 0.83, camFov = 65, camW = 256, camH = 128,  -- APEX-Kamera = Motorhaube       -- Tageszeit fest auf Tag (core_environment: 0 = Mittag, 0.5 = Mitternacht); nil = nicht anfassen
+            dayTime = 0.1, noPolice = true,
+            camFwd = -0.14, camRight = 0, camUp = 0.83, camFov = 65,          -- APEX-Kamera: Motorhaube, mittig
+            camW = 640, camH = 320, camShowW = 640, camShowH = 320,           -- 640x320 (1280x640 kostete 1/3 der FPS)       -- Tageszeit fest auf Tag (core_environment: 0 = Mittag, 0.5 = Mitternacht); nil = nicht anfassen
             recover = true, wreckDamage = 60000, offTime = 10, wrongTime = 15, wrongLaneTime = 6, flipTime = 4, noProgTime = 45, revMax = 8, maxGearWear = 0.30, varyStart = true, laneKeep = false, maxKmh = 999,
             learn = true, noiseSt = 0.04, noiseTh = 0.18, evalEvery = 3,
             assist = 0.5, steerSmooth = 0.3, ppGain = 1.3, yawDamp = 0.08, aLat = 8.0, aBrake = 7.0 }
@@ -842,7 +843,26 @@ local function checkNewModel()
   if P.learn and not O.testMode then be:setSimulationTimeScale(P.night and (P.nightScale or 3) or (P.timeScale or 1)) end
 end
 
+-- Polizei aus: keine Verfolgungen, Polizeiautos aus dem Verkehr entfernen (bei jedem Start + jedem Versuch)
+local function noPolice()
+  if not P.noPolice or not gameplay_police then return 0 end
+  gameplay_police.enabled = false
+  local n = 0
+  local pv = gameplay_police.getPoliceVehicles and gameplay_police.getPoliceVehicles() or {}
+  local me = be:getPlayerVehicle(0)
+  for id, _ in pairs(pv) do
+    if not (me and me:getID() == id) then
+      if gameplay_traffic and gameplay_traffic.removeTraffic then pcall(gameplay_traffic.removeTraffic, id, true) end
+      local o = be:getObjectByID(id)
+      if o then o:delete(); n = n + 1 end
+    end
+  end
+  return n
+end
+M.noPolice = function() local n = noPolice() return "Polizei aus (" .. n .. " Polizeiautos entfernt)" end
+
 local function newAttempt(reason)
+  pcall(noPolice)
   if (VIS.on or VIS.watch) and A.n > 0 then
     visSend(string.format("E|%d|%s|%.1f|%.1f|%d", A.n, (tostring(reason or ""):gsub("|", "/")), S.prog or 0, S.t or 0, S.crashes or 0))
   end
@@ -1131,6 +1151,41 @@ local lastSt, lastUserGear = 0, nil
 -- APEX-Kamera: eigene Render-Ansicht fest an der Motorhaube, OHNE UI (Overlay, Apps, Fenster). Das Bild erscheint im
 -- verschiebbaren Fenster "APEX Kamera" und genau dieses Bild nimmt Python auf -> die Spielkamera/UI ist frei waehlbar.
 local CAM = { name = "apexKamera" }
+-- APEX-Kamera-Fenster verschieben (es darf von keinem anderen Fenster verdeckt sein, sonst wird das Lernbild grau)
+M.camPos = function(x, y) CAM.place = { x or 600, y or 20 } return "APEX Kamera -> " .. CAM.place[1] .. "," .. CAM.place[2] end
+-- Kamera FEST am Auto montiert: Lage aus den Referenz-Knoten des Fahrzeugs (wie BeamNGs Onboard-Kamera), gesetzt
+-- direkt vor dem Rendern -> kein Nachziehen/Zittern, keine Kamera-Effekte (kein Wackeln, kein Zoom, kein Glaetten)
+local camV = {}
+local function camPose()
+  if not CAM.rv or not veh then return end
+  local id = veh:getID()
+  if CAM.rnVeh ~= id then
+    local vd = core_vehicle_manager and core_vehicle_manager.getVehicleData(id)
+    CAM.rn = vd and vd.vdata and vd.vdata.refNodes and vd.vdata.refNodes[0]
+    CAM.rnVeh = id
+  end
+  local rn = CAM.rn
+  local base = vec3(veh:getPositionXYZ())
+  local d, u, o
+  if rn and rn.ref and rn.back and rn.left then
+    local ref = vec3(veh:getNodePositionXYZ(rn.ref))
+    d = ref - vec3(veh:getNodePositionXYZ(rn.back)); d:normalize()
+    local lf = ref - vec3(veh:getNodePositionXYZ(rn.left)); lf:normalize()
+    u = -(d:cross(lf)); u:normalize()
+    o = base + ref
+  else
+    d, u, o = V(veh:getDirectionVector()), V(veh:getDirectionVectorUp()), base
+  end
+  local rgt = d:cross(u)
+  local mat = MatrixF(true)
+  mat:createOrientFromDirUp(d, u)
+  mat:setPosition(o + d * P.camFwd + rgt * P.camRight + u * P.camUp)
+  CAM.rv.cameraMatrix = mat
+end
+M.onPreRender = function()
+  local ok, err = pcall(camPose)
+  if not ok and not O.camPoseErr then O.camPoseErr = true; log("E", "apex", "APEX-Kamera Lage: " .. tostring(err)) end
+end
 local function camDestroy()
   if CAM.rv then pcall(function() RenderViewManagerInstance:destroyView(CAM.rv) end) end
   CAM.rv, CAM.rect = nil, nil
@@ -1138,7 +1193,9 @@ end
 local function camUpdate()
   if not (VIS.on or VIS.watch) or not veh or not im or not RenderViewManagerInstance then return end
   local w, h = P.camW, P.camH
+  if CAM.rv and CAM.res ~= w * 10000 + h then camDestroy() end     -- Aufloesung geaendert -> neu anlegen
   if not CAM.rv then
+    CAM.res = w * 10000 + h
     CAM.rv = RenderViewManagerInstance:getOrCreateView(CAM.name)
     CAM.rv.luaOwned = true
     CAM.rv.renderCubemap = false
@@ -1149,18 +1206,15 @@ local function camUpdate()
     CAM.rv.fov = P.camFov
     CAM.rv.renderEditorIcons = false
   end
-  local p, d, u = V(veh:getPosition()), V(veh:getDirectionVector()), V(veh:getDirectionVectorUp())
-  local rgt = d:cross(u)
-  local q = quatFromDir(d, u)
-  local mat = QuatF(q.x, q.y, q.z, q.w):getMatrix()
-  mat:setPosition(p + d * P.camFwd + rgt * P.camRight + u * P.camUp)
-  CAM.rv.cameraMatrix = mat
-  im.SetNextWindowPos(im.ImVec2(20, 20), im.Cond_FirstUseEver)
+  -- Lage wird in onPreRender gesetzt (camPose), damit Kamera und Auto im selben Bild-Zeitpunkt sind
+  if CAM.place then im.SetNextWindowPos(im.ImVec2(CAM.place[1], CAM.place[2]), im.Cond_Always); CAM.place = nil
+  else im.SetNextWindowPos(im.ImVec2(600, 20), im.Cond_FirstUseEver) end
   if im.Begin("APEX Kamera", nil, im.WindowFlags_AlwaysAutoResize + im.WindowFlags_NoFocusOnAppearing) then
     local cp = im.GetCursorScreenPos()
     local tex = imUtils.texObj("#" .. CAM.name)
-    if tex and tex.tex then im.Image(tex.tex:getID(), im.ImVec2(w, h)) end
-    CAM.rect = { cp.x, cp.y, w, h, os.clock() }
+    local sw, sh = P.camShowW or w, P.camShowH or h      -- exakt halbe Groesse = 2x2-Mittelung (glatte Linien)
+    if tex and tex.tex then im.Image(tex.tex:getID(), im.ImVec2(sw, sh)) end
+    CAM.rect = { cp.x, cp.y, sw, sh, os.clock() }
   end
   im.End()
 end
@@ -1716,6 +1770,7 @@ local function begin(newMode, opts)
   opts = opts or {}
   for k, v in pairs(opts) do P[k] = v end
   if P.dayTime and core_environment then pcall(core_environment.setTimeOfDay, { time = P.dayTime, play = false }) end
+  pcall(noPolice)
   veh = be:getPlayerVehicle(0)
   if not veh then return "kein Fahrzeug" end
   if not loadNet(opts.model or modelName ~= "-" and modelName or "apex_v1") then return "Modell nicht gefunden" end

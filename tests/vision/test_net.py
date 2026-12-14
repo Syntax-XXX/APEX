@@ -100,3 +100,15 @@ def test_save_load_roundtrip(tmp_path):
     assert meta["step"] == 5
     x = torch.rand(1, 3 * net.K, net.H, net.W); s = torch.rand(1, net.NS)
     assert torch.allclose(m(x, s), m2(x, s))
+
+def test_default_input_is_320x160_and_old_models_load(tmp_path):
+    import torch
+    assert (net.W, net.H) == (320, 160)
+    m = net.Student()
+    o = m(torch.zeros(2, 3 * net.K, net.H, net.W), torch.zeros(2, net.NS))
+    assert o.shape == (2, 8) and m.cfg["convs"] == 5
+    old = net.Student(h=64, w=128)
+    p = tmp_path / "old.pt"
+    torch.save({"cfg": {"k": 3, "ns": net.NS, "width": 512}, "state": old.state_dict(), "meta": {}}, p)   # altes Format
+    m2, _ = net.load(p)
+    assert m2.cfg["h"] == 64 and m2(torch.zeros(1, 9, 64, 128), torch.zeros(1, net.NS)).shape == (1, 8)

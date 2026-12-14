@@ -1,6 +1,6 @@
 """APEX Vision - Schueler-Netz (sieht nur Kamerabild + Tacho, wie ein Mensch; laeuft in jedem Spiel).
 
-Eingang: K=3 aufeinanderfolgende Kamerabilder 128x64 RGB (Bewegung sichtbar) + NS Tacho-Werte:
+Eingang: K=3 aufeinanderfolgende Kamerabilder W x H RGB (Bewegung sichtbar) + NS Tacho-Werte:
   Tempo, Drehzahl-Anteil, Gang (one-hot R,N,1..6), Tempolimit, Navi-Befehl (folgen/links/geradeaus/rechts).
 Bewusst KEINE vorige Aktion als Eingang (sonst lernt das Netz 'mach weiter wie eben' statt hinzuschauen).
 Ausgang: 8 Werte wie APEX: Lenkung (tanh), Gas/Bremse/Kupplung (sigmoid), Runter/Halten/Hoch (Klassen), Rueckwaerts (sigmoid).
@@ -13,22 +13,29 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-K, H, W = 3, 64, 128
+K = 3
+# Bildgroesse des Netzes (APEX-Kamera rendert 1280x640, angezeigt/aufgenommen 640x320, Netz bekommt H x W)
+H = int(os.environ.get("APEX_VISION_H", 160))
+W = int(os.environ.get("APEX_VISION_W", 320))
+CHANNELS = (32, 48, 64, 96, 128)
 NS = 15
 GEARS = 8            # -1 (R), 0 (N), 1..6
 CMDS = 4             # 0 folgen, 1 links, 2 geradeaus, 3 rechts
 
 
 class Student(nn.Module):
-    def __init__(self, k=K, ns=NS, width=512):
+    def __init__(self, k=K, ns=NS, width=512, h=H, w=W, convs=None):
         super().__init__()
-        self.enc = nn.Sequential(
-            nn.Conv2d(3 * k, 32, 5, 2, 2), nn.ELU(),      # 32x64
-            nn.Conv2d(32, 48, 3, 2, 1), nn.ELU(),         # 16x32
-            nn.Conv2d(48, 64, 3, 2, 1), nn.ELU(),         # 8x16
-            nn.Conv2d(64, 96, 3, 2, 1), nn.ELU(),         # 4x8
-            nn.Flatten())
-        n_img = 96 * (H // 16) * (W // 16)
+        # je Faltung halbe Aufloesung; ab 128 Pixel Hoehe 5 Faltungen (z. B. 320x160 -> 10x5), sonst 4 (128x64 -> 8x4)
+        convs = convs or (5 if h >= 128 else 4)
+        layers, c_in = [], 3 * k
+        for i in range(convs):
+            c_out = CHANNELS[i]
+            layers += [nn.Conv2d(c_in, c_out, 5 if i == 0 else 3, 2, 2 if i == 0 else 1), nn.ELU()]
+            c_in = c_out
+        self.enc = nn.Sequential(*layers, nn.Flatten())
+        f = 2 ** convs
+        n_img = c_in * (h // f) * (w // f)
         self.img_fc = nn.Sequential(nn.Linear(n_img, width), nn.ELU())
         self.sc_fc = nn.Sequential(nn.Linear(ns, 64), nn.ELU())
         self.head = nn.Sequential(nn.Linear(width + 64, width), nn.ELU(),
@@ -37,7 +44,7 @@ class Student(nn.Module):
             self.head[-1].bias.zero_()
             self.head[-1].bias[5] = 2.0     # Gang halten ist der Normalfall
             self.head[-1].bias[7] = -4.0    # rueckwaerts nur selten
-        self.cfg = {"k": k, "ns": ns, "width": width}
+        self.cfg = {"k": k, "ns": ns, "width": width, "h": h, "w": w, "convs": convs}
 
     def forward(self, x, scal):
         z = torch.cat([self.img_fc(self.enc(x)), self.sc_fc(scal)], dim=1)
@@ -111,7 +118,9 @@ def save(model, path, meta=None):
 
 def load(path, device="cpu"):
     d = torch.load(path, map_location=device, weights_only=False)
-    m = Student(**d["cfg"]).to(device)
+    cfg = dict(d["cfg"])
+    cfg.setdefault("h", 64), cfg.setdefault("w", 128), cfg.setdefault("convs", 4)    # alte Modelle (128x64)
+    m = Student(**cfg).to(device)
     m.load_state_dict(d["state"])
     m.eval()
     return m, d.get("meta", {})
