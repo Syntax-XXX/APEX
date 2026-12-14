@@ -10,7 +10,15 @@ B = ["python3", "/mnt/daten/beamng-ai/tools/bmcp.py"]
 LOG = "/mnt/daten/beamng-ai/logs/watch.log"
 GAME = "/home/elias/.local/share/BeamNG/BeamNG.drive/current/apex"
 INTERVAL = 30
-LEVEL = "levels/west_coast_usa/main.level.json"
+LEVEL_DEFAULT = "levels/west_coast_usa/main.level.json"
+
+def level():
+    """zuletzt von apex.start() benutzte Map (apex/level.txt), sonst West Coast"""
+    try:
+        lv = open(f"{GAME}/level.txt").read().strip().lstrip("/")
+        return lv if lv.startswith("levels/") else LEVEL_DEFAULT
+    except Exception:
+        return LEVEL_DEFAULT
 CAR, CFG = "rx7", "vehicles/rx7/spirit-r_M.pc"
 MAX_GAME_RESTARTS = 6           # pro Waechter-Lauf (Schutz vor Endlosschleife)
 
@@ -67,12 +75,14 @@ def restart_game(reason):
         log("PROBLEM: BeamNG startet nicht (kein MCP nach 7 min)")
         return False
     time.sleep(20)
+    LEVEL = level(); lvid = LEVEL.split("/")[1]
+    log(f"lade Map {lvid}")
     lua(f'freeroam_freeroam.startFreeroam("{LEVEL}") return 1', 30)
     t0 = time.time()
     while time.time() - t0 < 300:
         time.sleep(10)
         r = lua("local v=be:getPlayerVehicle(0) return tostring(getCurrentLevelIdentifier())..' '..tostring(v and v.JBeam)", 15)
-        if r and "west_coast_usa" in r and "nil" not in r:
+        if r and lvid in r and "nil" not in r:
             break
     else:
         log("PROBLEM: Map laedt nicht")

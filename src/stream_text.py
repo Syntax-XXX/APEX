@@ -42,7 +42,9 @@ while True:
             pass
         dist = int(d.get("dist") or 0)
         record = max(record, dist)
-        txt = (f"🤖 APEX lernt Autofahren  ·  West Coast  ·  Versuch #{d.get('attempt')}  ·  Generation {ts.get('gen', '-')}\n"
+        lvl = {"west_coast_usa": "West Coast", "east_coast_usa": "East Coast", "italy": "Italien", "utah": "Utah",
+               "jungle_rock_island": "Jungle Rock", "hirochi_raceway": "Hirochi Raceway"}.get(d.get("level"), d.get("level") or "-")
+        txt = (f"🤖 APEX lernt Autofahren  ·  {lvl}  ·  Versuch #{d.get('attempt')}  ·  Generation {ts.get('gen', '-')}\n"
                f"🏆 Champion {ts.get('champion', '-')}  ·  Rekord {record} m am Stueck  ·  diese Fahrt {dist} m\n"
                f"⚡ {d.get('v') or 0:.0f} km/h  ·  Gang {d.get('gear')}  ·  {mio(ts.get('steps', 0))} Lernschritte  ·  "
                f"{ts.get('nChampions', 0)} Champions")

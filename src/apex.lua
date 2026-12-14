@@ -1213,6 +1213,9 @@ function M.start(opts)
   if opts.evalEvery == nil then opts.evalEvery = 3 end
   local r = begin("fahrt", opts)
   checkNewModel()
+  -- Map merken (Waechter laedt nach einem Absturz dieselbe)
+  local mf = getMissionFilename and getMissionFilename() or ""
+  if mf ~= "" then local lf = io.open("apex/level.txt", "w") if lf then lf:write(mf .. "\n") lf:close() end end
   return r
 end
 -- Test: so wie Elias zuschaut - Echtzeit, kein Zufall, kein Protokoll, keine Modellwechsel
@@ -1263,7 +1266,7 @@ function M.stats()
 end
 -- schlanke Abfrage fuer Overlay/Stream (alle 2 s)
 function M.lite()
-  return jsonEncode({ mode = mode, model = modelName, attempt = A.n, v = O.v, gear = E.gear, rpm = E.rpm,
+  return jsonEncode({ mode = mode, model = modelName, attempt = A.n, level = getCurrentLevelIdentifier and getCurrentLevelIdentifier() or "", v = O.v, gear = E.gear, rpm = E.rpm,
     dist = S.dist, prog = S.prog, t = S.t, best = A.best and A.best.strecke or 0, night = P.night and true or false })
 end
 -- Nachtmodus: Kamera schaut 400 m ueber dem Auto in den Himmel -> GPU fast frei, mehr FPS, mehr Zeitraffer
