@@ -100,6 +100,10 @@ local function buildBrain(nShow)
     table.sort(imp, function(a, b) return a.v > b.v end)
     local sel = {}
     for k = 1, math.min(nShow, #imp) do sel[k] = imp[k].j end
+    local used = 0
+    for _, e in ipairs(imp) do if e.v > 1e-6 then used = used + 1 end end
+    BRAIN.used = BRAIN.used or {}
+    BRAIN.used[li] = used
     table.sort(sel)
     BRAIN[li] = sel
   end
@@ -136,17 +140,35 @@ end
 -- ---------- Route (Mittellinie, ohne Spurversatz – wie Training) ----------
 -- Route mit Wende-Knick (spitzes Y, Sackgasse, Hin-und-zurueck) erkennen: Richtungswechsel > 140 Grad
 local function sharpTurn(m, p)
-  local pts = {}
-  for _, k in ipairs(p) do
+  -- liefert den Index (in p) des ersten Wende-Knicks oder false
+  local pts, pix = {}, {}
+  for j, k in ipairs(p) do
     local np = m.nodes[k] and m.nodes[k].pos
-    if np and (#pts == 0 or (np - pts[#pts]):length() > 3) then pts[#pts + 1] = np end
+    if np and (#pts == 0 or (np - pts[#pts]):length() > 3) then pts[#pts + 1] = np; pix[#pix + 1] = j end
   end
   for i = 2, #pts - 1 do
     local d1 = vec3(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y, 0):normalized()
     local d2 = vec3(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y, 0):normalized()
-    if d1:dot(d2) < -0.77 then return true end   -- > 140 Grad = Wende (spitzes Y, hin und zurueck)
+    if d1:dot(d2) < -0.77 then return pix[i] end   -- > 140 Grad = Wende (spitzes Y, hin und zurueck)
   end
   return false
+end
+-- Route bis kurz vor die erste Wende (statt sie ganz zu verwerfen; unterwegs wird neu geplant)
+local function cutAtTurn(m, p)
+  if not p then return nil end
+  local cut = sharpTurn(m, p)
+  if not cut then return p end
+  local q = {}
+  for j = 1, cut do q[j] = p[j] end
+  return q
+end
+local function pathLen(m, p)
+  local L = 0
+  for j = 2, #p do
+    local a, b = m.nodes[p[j - 1]], m.nodes[p[j]]
+    if a and b then L = L + (b.pos - a.pos):length() end
+  end
+  return L
 end
 M._sharpTurn = sharpTurn
 
@@ -165,8 +187,8 @@ local function planRoute()
   local best, fallback
   local fwd = vec3(dir.x, dir.y, 0):normalized()
   for _ = 1, 30 do
-    local p = map.getPath(start, keys[math.random(#keys)], 0.7)
-    if p and #p > 5 and not sharpTurn(m, p) then
+    local p = cutAtTurn(m, map.getPath(start, keys[math.random(#keys)], 0.7))
+    if p and #p > 5 and pathLen(m, p) > 80 then
       fallback = fallback or p
       -- nur Routen, die nach vorne losgehen (max. 50 Grad Abweichung in den ersten ~20 m)
       local a0 = m.nodes[p[1]].pos
@@ -558,29 +580,67 @@ local function attemptSummary(reason)
 end
 
 -- ---------- gute Startpunkte ----------
-local function linkList(nd) local l = {} for k in pairs(nd.links or {}) do l[#l + 1] = k end return l end
+-- ungerichtete Nachbarn (East Coast speichert Links nur in EINE Richtung, West Coast in beide)
+local ADJ, ADJ_N = nil, -1
+local function adjacency(m)
+  local n = 0
+  for _ in pairs(m.nodes) do n = n + 1 end
+  if ADJ and ADJ_N == n then return ADJ end
+  ADJ = {}
+  for k, nd in pairs(m.nodes) do
+    ADJ[k] = ADJ[k] or {}
+    for j in pairs(nd.links or {}) do
+      ADJ[k][j] = true
+      ADJ[j] = ADJ[j] or {}
+      ADJ[j][k] = true
+    end
+  end
+  ADJ_N = n
+  return ADJ
+end
+local function linkList(adj, k)
+  local l = {}
+  for j in pairs(adj[k] or {}) do l[#l + 1] = j end
+  table.sort(l)
+  return l
+end
+local function levelId() return (getCurrentLevelIdentifier and getCurrentLevelIdentifier()) or "west_coast_usa" end
 function pickGoodStarts(seed, n)
   local m = map.getMap()
+  local adj = adjacency(m)
   local cand = {}
-  for k, nd in pairs(m.nodes) do
-    local l = linkList(nd)
-    if #l == 2 and (nd.radius or 0) >= 4 then
-      local a, b = m.nodes[l[1]], m.nodes[l[2]]
-      if a and b and #linkList(a) == 2 and #linkList(b) == 2 then
-        local d1 = vec3(nd.pos.x - a.pos.x, nd.pos.y - a.pos.y, 0)
-        local d2 = vec3(b.pos.x - nd.pos.x, b.pos.y - nd.pos.y, 0)
-        if d1:length() > 3 and d2:length() > 3 and d1:normalized():dot(d2:normalized()) > 0.97 then  -- gerade
-          cand[#cand + 1] = { k = k, dir = d2:normalized(), pos = nd.pos }
+  -- Kriterien stufenweise lockern (schmale Strassen z. B. East Coast: Radius meist 2,5)
+  for _, lv in ipairs({ { 4, 0.97, true }, { 3, 0.96, false }, { 2.2, 0.94, false } }) do
+    cand = {}
+    for k, nd in pairs(m.nodes) do
+      local l = linkList(adj, k)
+      if #l == 2 and (nd.radius or 0) >= lv[1] then
+        local a, b = m.nodes[l[1]], m.nodes[l[2]]
+        if a and b and (not lv[3] or (#linkList(adj, l[1]) == 2 and #linkList(adj, l[2]) == 2)) then
+          local d1 = vec3(nd.pos.x - a.pos.x, nd.pos.y - a.pos.y, 0)
+          local d2 = vec3(b.pos.x - nd.pos.x, b.pos.y - nd.pos.y, 0)
+          if d1:length() > 3 and d2:length() > 3 and d1:normalized():dot(d2:normalized()) > lv[2] then  -- gerade
+            cand[#cand + 1] = { k = k, dir = d2:normalized(), pos = nd.pos }
+          end
         end
       end
     end
+    if #cand >= 40 then break end
   end
   table.sort(cand, function(x, y) return x.k < y.k end)
   math.randomseed(1000 + seed)
   -- Schwierige Stellen oefter ueben: Kandidaten 40-200 m vor/um letzte Unfallorte nach vorne sortieren
   local hs = {}
   local fh = io.open("apex/hotspots.csv", "r")
-  if fh then for line in fh:lines() do local x, y = line:match("^([%-%d%.]+),([%-%d%.]+)") if x then hs[#hs + 1] = { tonumber(x), tonumber(y) } end end fh:close() end
+  local lvl = levelId()
+  if fh then
+    for line in fh:lines() do
+      local x, y, rest = line:match("^([%-%d%.]+),([%-%d%.]+),?(.*)$")
+      local lv = rest and rest:match(",([%w_]+)$") or "west_coast_usa"   -- alte Zeilen ohne Map = West Coast
+      if x and lv == lvl then hs[#hs + 1] = { tonumber(x), tonumber(y) } end
+    end
+    fh:close()
+  end
   local hard = {}
   if #hs > 0 then
     local recent = {}
@@ -606,8 +666,8 @@ function pickGoodStarts(seed, n)
     local useHard = (#out % 2 == 0) and #hard > 0      -- jeder 2. Start an schwieriger Stelle
     local c = useHard and table.remove(hard, math.random(#hard)) or table.remove(cand, math.random(#cand))
     -- Richtung = wohin eine echte Route von hier fuehrt (kein Wenden noetig)
-    local p = map.getPath(c.k, keys[math.random(#keys)], 0.7)
-    if p and #p > 6 and not sharpTurn(m, p) then     -- Startrichtung nur aus wendefreier Route
+    local p = cutAtTurn(m, map.getPath(c.k, keys[math.random(#keys)], 0.7))
+    if p and #p > 6 and pathLen(m, p) > 80 then     -- Startrichtung nur aus wendefreiem Stueck (>= 80 m)
       local j = 2
       while j < #p and (m.nodes[p[j]].pos - c.pos):length() < 12 do j = j + 1 end
       local d = vec3(m.nodes[p[j]].pos.x - c.pos.x, m.nodes[p[j]].pos.y - c.pos.y, 0)
@@ -647,7 +707,7 @@ local function newAttempt(reason)
       or reason == "falsche Spur" or reason == "falsche Richtung") then
     local hp = veh:getPosition()
     local fh = io.open("apex/hotspots.csv", "a")
-    if fh then fh:write(string.format("%.1f,%.1f,%s\n", hp.x, hp.y, reason)); fh:close() end
+    if fh then fh:write(string.format("%.1f,%.1f,%s,%s\n", hp.x, hp.y, reason, levelId())); fh:close() end
   end
   if P.learn then
     logLine(string.format("END,%d,%s,%.2f,%.1f,%s,%d", A.n, modelName, S.t or 0, S.prog or 0, reason or "", isEval and 1 or 0))
@@ -708,12 +768,13 @@ end
 -- ---------- Gehirn-Fenster ----------
 local showBrain = true
 local IN_LABELS = { "Tempo", "Rutschen", "Drehen", "Drehzahl", "Last", "Gang", "Str 10m", "Str 20m", "Str 40m", "Str 80m", "Str 150m", "Mitte", "Winkel", "Breite" }
-local OUT_LABELS = { "Lenkung", "Gas", "Bremse", "Kupplung", "Runter", "Halten", "Hoch" }
+local OUT_LABELS = { "Lenkung", "Gas", "Bremse", "Kupplung", "Runter", "Halten", "Hoch", "Rueckwaerts" }
+local BRAIN_N = 32           -- gezeigte Neuronen je Schicht (die wichtigsten)
 local runMax = {}
 local function bcol(r, g, b, a) return im.GetColorU322(im.ImVec4(r, g, b, a)) end
 local function drawBrain()
   if not showBrain or mode == "aus" or not NET or not ACT[1] then return end
-  if not BRAIN then buildBrain(12) end
+  if not BRAIN then buildBrain(BRAIN_N) end
   local gearIdx = 6
   for gi = 6, 13 do if (ACT[0][gi] or 0) > (ACT[0][gearIdx] or 0) then gearIdx = gi end end
   local inIdx = { 1, 2, 3, 4, 5, gearIdx, 17, 21, 25, 31, 37, 38, 39, 40 }
@@ -721,8 +782,11 @@ local function drawBrain()
   -- Spalten: Eingaenge, versteckte Schichten (Auswahl), Ausgaenge
   local cols = { inIdx }
   for li = 1, L - 1 do cols[#cols + 1] = BRAIN[li] end
-  cols[#cols + 1] = { 1, 2, 3, 4, 5, 6, 7 }
-  local W, H = 720, 380
+  local nOut = #NET.layers[L].W
+  local outs = {}
+  for k = 1, math.min(nOut, 8) do outs[k] = k end
+  cols[#cols + 1] = outs
+  local W, H = 760, 560
   im.SetNextWindowBgAlpha(0.82)
   im.SetNextWindowPos(im.ImVec2(20, 560), im.Cond_FirstUseEver)
   if im.Begin("APEX Gehirn", nil, im.WindowFlags_AlwaysAutoResize + im.WindowFlags_NoFocusOnAppearing) then
@@ -744,15 +808,16 @@ local function drawBrain()
       if c == 1 then a = ACT[0][cols[1][k]] or 0
       else a = ACT[li][cols[c][k]] or 0 end
       if c == #cols then
-        if k == 1 then a = math.tanh(a) elseif k <= 4 then a = 1 / (1 + math.exp(-a)) end
+        if k == 1 then a = math.tanh(a) elseif k <= 4 or k == 8 then a = 1 / (1 + math.exp(-a)) end
       end
       local key = c * 1000 + k
       runMax[key] = math.max((runMax[key] or 0.5) * 0.999, math.abs(a), 0.3)
       return a / runMax[key]
     end
-    -- Verbindungen
+    -- Verbindungen (bei vielen Neuronen nur die staerksten zeichnen)
     for c = 1, #cols - 1 do
       local Wm = NET.layers[c].W
+      local thr = 0.04 * math.max(1, math.sqrt(#cols[c] * #cols[c + 1] / 144))
       for k2 = 1, #cols[c + 1] do
         local row = Wm[cols[c + 1][k2]]
         for k1 = 1, #cols[c] do
@@ -760,7 +825,7 @@ local function drawBrain()
           local src = (c == 1) and (ACT[0][cols[1][k1]] or 0) or (ACT[c - 1][cols[c][k1]] or 0)
           local flow = w * src
           local a = math.min(1, math.abs(flow) * 1.5)
-          if a > 0.04 then
+          if a > thr then
             local cc = flow > 0 and bcol(0.2, 0.9, 1.0, a * 0.8) or bcol(1.0, 0.35, 0.2, a * 0.8)
             im.ImDrawList_AddLine(dl, im.ImVec2(pos[c][k1].x, pos[c][k1].y), im.ImVec2(pos[c + 1][k2].x, pos[c + 1][k2].y), cc, 0.6 + a * 1.8)
           end
@@ -773,9 +838,9 @@ local function drawBrain()
         local v = val(c, k)
         local g = math.min(1, math.abs(v))
         local p = im.ImVec2(pos[c][k].x, pos[c][k].y)
-        if g > 0.5 then im.ImDrawList_AddCircleFilled(dl, p, 9 + g * 5, bcol(0.3, 0.9, 1.0, (g - 0.5) * 0.5), 16) end  -- Gluehen
+        if g > 0.5 then im.ImDrawList_AddCircleFilled(dl, p, 6 + g * 4, bcol(0.3, 0.9, 1.0, (g - 0.5) * 0.5), 16) end  -- Gluehen
         local cc = v >= 0 and bcol(0.15 + 0.85 * g, 0.6 + 0.4 * g, 1.0, 0.35 + 0.65 * g) or bcol(1.0, 0.35 + 0.3 * (1 - g), 0.2, 0.35 + 0.65 * g)
-        im.ImDrawList_AddCircleFilled(dl, p, 4 + g * 3, cc, 12)
+        im.ImDrawList_AddCircleFilled(dl, p, 3 + g * 3, cc, 12)
       end
     end
     -- Beschriftung
@@ -784,16 +849,26 @@ local function drawBrain()
       im.ImDrawList_AddText1(dl, im.ImVec2(o.x, pos[1][k].y - 7), white, IN_LABELS[k])
     end
     local sh = O.sh or 0
-    for k = 1, 7 do
+    for k = 1, #cols[#cols] do
       local txt = OUT_LABELS[k]
       if k == 1 then txt = string.format("Lenkung %s", (O.st or 0) > 0.05 and "R" or ((O.st or 0) < -0.05 and "L" or "|")) end
       if k == 2 then txt = string.format("Gas %d%%", math.floor((O.th or 0) * 100)) end
       if k == 3 then txt = string.format("Bremse %d%%", math.floor((O.br or 0) * 100)) end
       if k == 4 then txt = string.format("Kuppl %d%%", math.floor((O.cl or 0) * 100)) end
-      local hl = (k == 5 and sh < 0) or (k == 6 and sh == 0) or (k == 7 and sh > 0)
+      if k == 8 then txt = string.format("Rueckw. %d%%", math.floor((O.rvNet or 0) * 100)) end
+      local hl = (k == 5 and sh < 0) or (k == 6 and sh == 0) or (k == 7 and sh > 0) or (k == 8 and O.rev ~= nil)
       im.ImDrawList_AddText1(dl, im.ImVec2(pos[#cols][k].x + 14, pos[#cols][k].y - 7), hl and bcol(1, 0.9, 0.2, 1) or white, txt)
     end
-    im.ImDrawList_AddText1(dl, im.ImVec2(pos[2][1].x - 30, o.y), bcol(0.7, 0.7, 0.7, 1), "Neuronen (je 12 wichtigste von 256/256/128)")
+    -- Kopfzeile: Groesse, aktiv (feuert gerade), genutzt (hat schon Ausgangsgewicht = gelernt)
+    local parts = {}
+    for li = 1, L - 1 do
+      local n, act = #NET.layers[li].W, 0
+      local A = ACT[li]
+      if A then for j = 1, n do if (A[j] or 0) > 0 then act = act + 1 end end end
+      parts[#parts + 1] = string.format("%d (aktiv %d, genutzt %d)", n, act, (BRAIN.used and BRAIN.used[li]) or 0)
+    end
+    im.ImDrawList_AddText1(dl, im.ImVec2(o.x + 80, o.y - 2), bcol(0.75, 0.75, 0.75, 1),
+      string.format("je %d wichtigste von: %s", BRAIN_N, table.concat(parts, "  |  ")))
   end
   im.End()
 end
@@ -819,14 +894,22 @@ local function onUpdate(dtReal, dtSim)
     O.wait = (O.wait or 0) + dt
     if O.wait > 0.8 then
       O.wait = 0
-      if planRoute() then O.planFails = 0
+      if planRoute() then O.planFails = 0; if clock == 0 then O.noRouteRow = 0 end
       else
         O.planFails = (O.planFails or 0) + 1
         if O.planFails >= 3 and mode == "fahrt" then
           O.planFails = 0
           -- Startpunkt ohne brauchbare Route: fuer diese Generation streichen (sonst kostet er jeden 6. Start)
-          if O.free and O.starts and #O.starts > 2 and O.startSlot and clock == 0 then
+          if O.free and O.starts and O.startSlot and clock == 0 then
             table.remove(O.starts, O.startSlot); O.droppedStarts = (O.droppedStarts or 0) + 1
+            O.noRouteRow = (O.noRouteRow or 0) + 1
+            -- zu wenige oder dauernd schlechte Startpunkte -> komplett neue wuerfeln (nie mehr Endlos-Schleife)
+            if #O.starts < 2 or O.noRouteRow >= 4 then
+              O.startSeed = (O.startSeed or 0) + 1
+              O.starts = pickGoodStarts((O.startGen or 0) * 100 + O.startSeed, 6)
+              O.noRouteRow = 0
+              log("I", "apex", "neue Startpunkte gewuerfelt: " .. #O.starts)
+            end
           end
           newAttempt("keine Route")
         end
@@ -1253,6 +1336,14 @@ function M.reset(why)
   if mode ~= "fahrt" or not veh then return "APEX laeuft nicht" end
   newAttempt(why or "Reset")
   return "Reset -> Versuch #" .. A.n
+end
+-- neue Startpunkte erzwingen (z. B. wenn ein Spawn schlecht ist)
+function M.newStarts()
+  if not O.free then return "nur in freier Fahrt" end
+  O.startSeed = (O.startSeed or 0) + 1
+  O.starts = pickGoodStarts((O.startGen or 0) * 100 + O.startSeed, 6)
+  if mode == "fahrt" then newAttempt("Startwechsel") end
+  return "neue Startpunkte: " .. #O.starts
 end
 function M.overlay(on) showOverlay = on ~= false return "Overlay " .. tostring(showOverlay) end
 function M.set(opts) for k, v in pairs(opts or {}) do P[k] = v end return jsonEncode(P) end
