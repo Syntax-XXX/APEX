@@ -22,7 +22,7 @@ dev = torch.device("cuda:1" if torch.cuda.device_count() > 1 else ("cuda" if tor
 # ---- Grenzen / Hyperparameter ----
 INTERVAL = float(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1][0].isdigit() else 20
 GAMMA = 0.97            # pro 0,1 s  -> Horizont ~3 s
-PENALTY = {"Crash": 60, "Abflug": 60, "von der Strasse": 60, "Ueberschlag": 60, "Getriebe": 60, "falsche Richtung": 40, "falsche Spur": 40, "festgesteckt": 30, "zu langsam": 30, "steht": 50, "Motor springt nicht an": 0, "Zeitlimit": 0}
+PENALTY = {"Crash": 60, "Abflug": 60, "von der Strasse": 60, "Ueberschlag": 60, "Getriebe": 60, "falsche Richtung": 40, "falsche Spur": 40, "festgesteckt": 30, "zu langsam": 30, "steht": 50, "Wrack": 60, "festgefahren": 40, "weit weg": 60, "Motor springt nicht an": 0, "Zeitlimit": 0}
 BETA = 1.0              # Temperatur der Gewichtung (in Std-Abweichungen)
 W_MAX = 20.0            # max. Gewicht pro Sample
 MAX_SELF = 300_000      # nur die neuesten eigenen Samples (Speicher/Tempo)
@@ -144,9 +144,12 @@ def _parse_line(line, cur, out):
     p = line.rstrip("\n").split(",")
     if p[0] == "S" and len(p) >= 12 + NF_BASE:
         key = (p[1], p[2])
-        e = cur.setdefault(key, {"model": p[2], "eval": p[6] == "1", "rows": [], "rv": []})
+        e = cur.setdefault(key, {"model": p[2], "eval": p[6] == "1", "rows": [], "rv": [], "ev": []})
         n = len(p) - 12                      # Zeilen-Version an der Laenge erkennen (v2: 40, v3: 68, v4: 68+rv, v5: 100+rv)
-        if n in (NF + 1, NF_V3 + 1):
+        has_ev = False
+        if n == NF + 2:                      # v6: + Crash-Ereignis (Selbstbefreiung: Crash beendet den Versuch nicht mehr)
+            nfe, has_rv, has_ev = NF, True, True
+        elif n in (NF + 1, NF_V3 + 1):
             nfe, has_rv = n - 1, True
         elif n in (NF, NF_V3):
             nfe, has_rv = n, False
@@ -156,6 +159,7 @@ def _parse_line(line, cur, out):
             act = [float(x) for x in (p[3], p[4], p[5], p[7], p[8], p[9], p[10], p[11])]
             feats = [float(x) for x in p[12:12 + nfe]]
             rv = float(p[12 + nfe]) if has_rv else 0.0
+            ev = float(p[13 + nfe]) if has_ev else 0.0
         except ValueError:
             return
         if len(feats) < NF:
@@ -165,7 +169,8 @@ def _parse_line(line, cur, out):
                 and all(abs(x) < 1e4 for x in feats) and abs(act[1]) < 1e6):
             return
         e["rows"].append(act + feats)
-        e["rv"].append(rv)                   # v4: Rueckwaerts-Aktion (letzte Spalte)
+        e["rv"].append(rv)                   # v4: Rueckwaerts-Aktion
+        e["ev"].append(ev)                   # v6: Crash-Ereignisse seit der letzten Zeile
     elif p[0] == "END" and len(p) >= 7:
         key = (p[1], p[2])
         e = cur.pop(key, None)
@@ -173,6 +178,7 @@ def _parse_line(line, cur, out):
             e["reason"], e["prog"], e["time"] = p[5], float(p[4]), float(p[3])
             e["rows"] = np.array(e["rows"], dtype=np.float32)
             e["rv"] = np.array(e["rv"], dtype=np.float32)
+            e["ev"] = np.array(e["ev"], dtype=np.float32)
             out.append(e)
 
 def read_runs(cached=True):
@@ -356,6 +362,9 @@ def ep_score(e):
     r = e["rows"]
     sc -= 60 * float(np.mean(np.abs(r[:, 8 + 37] * 5)))          # Schnitt Abstand zur Mitte
     sc -= 400 * float(np.mean(np.abs(np.diff(r[:, 3]))))           # Lenkunruhe
+    ev = e.get("ev")
+    if ev is not None and len(ev):
+        sc -= 60 * float(np.sum(ev))                                  # jeder Crash kostet (Versuch laeuft weiter)
     if e["reason"].startswith("Runde"):
         sc += 300 + max(0.0, 200 - float(e["reason"].split()[1])) * 3
     return sc

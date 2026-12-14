@@ -25,6 +25,7 @@ CRIT_W = 1024          # Kritiker-Breite (vorher 256) - laeuft nur auf der P100
 ALPHA = 2.5            # TD3+BC: Gewicht Q gegen Nachahmung
 HUMAN_W = 0.5          # Gewicht Elias-Daten im Actor
 POLICY_DELAY = 2
+CRASH_EV_PEN = 40      # Selbstbefreiung: Strafe pro Crash-Ereignis (Versuch laeuft weiter)
 NSTEP = 3              # n-Schritt-Lernen: Belohnungen 3 Schritte (0,3 s) zusammen -> schnellere Rueckmeldung
 TAU = 0.005
 RELOAD_S = 60
@@ -78,6 +79,9 @@ def build_replay(mu, sd):
         dst = np.abs(np.diff(r[:, 3], prepend=r[0, 3]))
         rew = rew - 0.08 * np.maximum(lat - 1.0, 0) - 1.5 * dst
         rew = rew - 0.4 * (r[:, 8 + 37] * 5 < -3.0)   # Gegenfahrbahn kostet
+        evr = e.get("ev")
+        if evr is not None and len(evr) == len(r):
+            rew = rew - CRASH_EV_PEN * evr                 # Crash ohne Versuchs-Ende: Strafe genau dort
         pen = next((v for k, v in S.PENALTY.items() if e["reason"].startswith(k)), 0)
         rew[-1] -= pen
         if e["reason"].startswith("Runde"):
@@ -102,6 +106,10 @@ def build_replay(mu, sd):
         rv = e.get("rv")
         rv = rv if rv is not None and len(rv) == len(r) else np.zeros(len(r), np.float32)
         pr[rv > 0.5] *= 3.0                       # seltene Rueckwaerts-Momente oefter ueben
+        ev = e.get("ev")
+        if ev is not None and len(ev) == len(r) and ev.any():
+            for i in np.nonzero(ev > 0)[0]:
+                pr[max(0, i - 30):i + 1] = 4.0    # die 3 s vor einem Crash oefter ueben
         X.append(f); X2.append(f[nxt]); A.append(np.column_stack([r[:, 3:7], rv])); R.append(Rn); D.append(done); SH.append(r[:, 7]); PR.append(pr); GN.append(disc)
     if not X:
         return None, len(eps)

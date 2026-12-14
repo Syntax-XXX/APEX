@@ -19,7 +19,8 @@ local showOverlay = true
 local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
             maxRpm = 8000, ruleShiftUp = 0.80, crashDamage = 1000, restartOnCrash = true,
-            slowKmh = 10, slowTime = 10, standTime = 15, maxTime = 480, maxGearWear = 0.30, varyStart = true, laneKeep = false, maxKmh = 999,
+            slowKmh = 10, slowTime = 20, standTime = 25, maxTime = 480,
+            recover = true, wreckDamage = 60000, offTime = 10, wrongTime = 15, wrongLaneTime = 6, flipTime = 4, noProgTime = 45, revMax = 8, maxGearWear = 0.30, varyStart = true, laneKeep = false, maxKmh = 999,
             learn = true, noiseSt = 0.04, noiseTh = 0.18, evalEvery = 3,
             assist = 0.5, steerSmooth = 0.3, ppGain = 1.3, yawDamp = 0.08, aLat = 8.0, aBrake = 7.0 }
 -- ---------- Lernprotokoll ----------
@@ -505,7 +506,12 @@ local function drawOverlay()
     else im.TextColored(GREY, "Keine Autos in der Naehe") end
     if O.lead then im.TextColored(YELLOW, string.format("Auto vor mir: %.0f m (naehert sich %.0f km/h)", O.lead.d, O.lead.c * 3.6)) end
     if O.wrongLane then im.TextColored(RED, string.format("FALSCHE SPUR! (%.1f s)", O.wrongLaneT or 0)) end
-    if O.rev then im.TextColored(YELLOW, string.format("Rueckwaerts (%s) %d/3", O.rev.by or "?", O.revN or 0)) end
+    if O.rev then im.TextColored(YELLOW, string.format("Rueckwaerts (%s) %d/%d", O.rev.by or "?", O.revN or 0, P.recover and P.revMax or 3)) end
+    if P.recover and mode == "fahrt" then
+      local pt = O.progT or 0
+      im.TextColored(pt > P.noProgTime * 0.5 and YELLOW or GREY, string.format("Selbst befreien: Crashs %d | Schaden %.0f/%d | ohne Fortschritt %.0f/%d s",
+        S.crashes or 0, O.totalDmg or 0, P.wreckDamage, pt, P.noProgTime))
+    end
     if (O.rvNet or 0) > 0.2 and not O.rev then im.TextColored(GREY, string.format("Netz will rueckwaerts: %d %%", math.floor(O.rvNet * 100))) end
 
     -- ===== Versuch =====
@@ -761,6 +767,7 @@ local function newAttempt(reason)
   SQ = nil
   O.rev, O.revN, O.stuckOut, O.blockT, O.wrongLaneT, O.engineDead, O.crankN = nil, 0, false, 0, 0, false, 0
   O.standT, slowT = 0, 0
+  O.progMark, O.progT, O.evCrash, O.totalDmg = nil, 0, 0, 0
   prevCum = nil
   isEval = P.evalEvery > 0 and (A.n % P.evalEvery == 0)
 end
@@ -1006,7 +1013,7 @@ local function onUpdate(dtReal, dtSim)
       if (pushing and O.blockT > 3) or ((behind or wall) and O.blockT > 2.5) then
         O.revN = (O.revN or 0) + 1
         O.blockT = 0
-        if O.revN >= 4 then O.stuckOut = true      -- nach 3 Rueckwaerts-Versuchen aufgeben
+        if O.revN > (P.recover and P.revMax or 3) then O.stuckOut = true      -- Befreiungsversuche aufgebraucht
         else O.rev = { t = 0, startPos = pos, by = "Regel" }; S.reverses = (S.reverses or 0) + 1 end
       end
     elseif v >= 0.8 then O.blockT = 0 end
@@ -1185,7 +1192,8 @@ local function onUpdate(dtReal, dtSim)
         local fs = {}
         for i = 1, #f do fs[i] = string.format("%.4f", f[i]) end
         logLine(string.format("S,%d,%s,%.2f,%.1f,%.2f,%d,%.3f,%.3f,%.3f,%.3f,%d,", A.n, modelName, clock, S.prog or 0, v,
-          isEval and 1 or 0, st, th, br, cl, shc) .. table.concat(fs, ",") .. (O.rev and ",1" or ",0"))
+          isEval and 1 or 0, st, th, br, cl, shc) .. table.concat(fs, ",") .. (O.rev and ",1" or ",0") .. "," .. tostring(math.min(O.evCrash or 0, 2)))
+        O.evCrash = 0
       end
     end
   else -- Schatten: vergleichen
@@ -1211,8 +1219,10 @@ local function onUpdate(dtReal, dtSim)
   local mo = map.objects[veh:getID()]
   local dmg = mo and mo.damage or 0
   local crashed = S.lastDmg and dmg - S.lastDmg > P.crashDamage
-  if crashed then S.crashes = (S.crashes or 0) + 1 end
+  if crashed then S.crashes = (S.crashes or 0) + 1; O.evCrash = (O.evCrash or 0) + 1 end
   S.lastDmg = dmg
+  S.dmgStart = S.dmgStart or dmg
+  O.totalDmg = dmg - S.dmgStart
   if mode == "fahrt" and P.restartOnCrash then
     -- Neustart-Regeln (West Coast / Strasse)
     local offLim = P.laneKeep and math.max(4, (rad[idx] or 4) + 1.5) or 10
@@ -1232,8 +1242,30 @@ local function onUpdate(dtReal, dtSim)
     local up = veh:getDirectionVectorUp()
     if up and up.z < 0.25 then O.flipT = (O.flipT or 0) + dt else O.flipT = 0 end
     local gearDead = clock > 1.5 and (E.gbBroken or (E.wear or 0) > P.maxGearWear)
+    -- Fortschritts-Waechter: echte Sackgasse erst, wenn er P.noProgTime s lang keine 15 m vorankommt
+    if (S.prog or 0) > (O.progMark or -1e9) + 15 then O.progMark, O.progT = S.prog or 0, 0 else O.progT = (O.progT or 0) + dt end
     local why
-    if crashed then why = "Crash"
+    if P.recover then
+      -- Selbstbefreiung: Crash/Abflug/Wenden sind Vorfaelle (Strafe), Reset nur wenn wirklich nichts mehr geht
+      if crashed and P.learn and O.free and clock - (O.lastHotT or -99) > 5 then
+        O.lastHotT = clock
+        local hp = veh:getPosition()
+        local fh = io.open("apex/hotspots.csv", "a")
+        if fh then fh:write(string.format("%.1f,%.1f,Crash,%s\n", hp.x, hp.y, levelId())); fh:close() end
+      end
+      if O.totalDmg > P.wreckDamage then why = "Wrack"
+      elseif gearDead then why = string.format("Getriebe kaputt (Gang %d %.0f%%)", E.wearGear or 0, (E.wear or 0) * 100)
+      elseif O.flipT > P.flipTime then why = "Ueberschlag"
+      elseif lat > 30 and offT > 3 then why = "weit weg von der Strasse"
+      elseif offT > P.offTime then why = P.laneKeep and "von der Strasse" or "Abflug"
+      elseif O.wrongT > P.wrongTime then why = "falsche Richtung"
+      elseif O.wrongLaneT > P.wrongLaneTime then why = "falsche Spur"
+      elseif O.stuckOut or (O.progT or 0) > P.noProgTime then why = "festgefahren"
+      elseif O.engineDead then why = "Motor springt nicht an"
+      elseif (O.standT or 0) > P.standTime then why = "steht"
+      elseif slowT > P.slowTime then why = "zu langsam"
+      elseif clock > P.maxTime then why = "Zeitlimit" end
+    elseif crashed then why = "Crash"
     elseif gearDead then why = string.format("Getriebe kaputt (Gang %d %.0f%%)", E.wearGear or 0, (E.wear or 0) * 100)
     elseif O.flipT > 1.0 then why = "Ueberschlag"
     elseif offT > 1.0 then why = P.laneKeep and "von der Strasse" or "Abflug"

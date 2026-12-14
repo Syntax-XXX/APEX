@@ -3265,3 +3265,22 @@
 20:06:20 Versuch #4 | 55 km/h G1 | Strecke 99 m | Bester #3 884 m | Modell apex_v431 | FPS 17
 20:06:50 Versuch #4 | 8 km/h G1 | Strecke 298 m | Bester #3 884 m | Modell apex_v431 | FPS 16
 20:07:21 Versuch #4 | 33 km/h G1 | Strecke 610 m | Bester #3 884 m | Modell apex_v431 | FPS 28
+20:07:51 Versuch #4 | 56 km/h G2 | Strecke 1021 m | Bester #3 884 m | Modell apex_v431 | FPS 23
+20:08:22 Versuch #4 | 17 km/h G1 | Strecke 1334 m | Bester #3 884 m | Modell apex_v431 | FPS 21
+20:08:52 Versuch #4 | 59 km/h G1 | Strecke 1687 m | Bester #3 884 m | Modell apex_v431 | FPS 25
+20:09:23 Versuch #4 | 57 km/h G1 | Strecke 2060 m | Bester #3 884 m | Modell apex_v431 | FPS 19
+20:09:53 Versuch #4 | 32 km/h G1 | Strecke 2417 m | Bester #3 884 m | Modell apex_v431 | FPS 21
+20:10:24 Versuch #4 | 9 km/h G1 | Strecke 2889 m | Bester #3 884 m | Modell apex_v431 | FPS 23
+20:10:54 Versuch #4 | 68 km/h G2 | Strecke 3243 m | Bester #3 884 m | Modell apex_v431 | FPS 22
+20:11:25 Versuch #4 | 37 km/h G1 | Strecke 3689 m | Bester #3 884 m | Modell apex_v431 | FPS 26
+20:11:55 PROBLEM: APEX-Status unlesbar: APEX nicht geladen
+20:11:56 AUTO-START APEX: error: mcp_run_lua:1: attempt to index global 'apex' (a nil value)
+20:12:27 OK wieder: apex
+20:12:27 Versuch #2 | 36 km/h G2 | Strecke 325 m | Bester #1 0 m | Modell apex_v431 | FPS 25
+20:12:57 Versuch #2 | 57 km/h G2 | Strecke 858 m | Bester #1 0 m | Modell apex_v431 | FPS 17
+20:13:28 Versuch #2 | 65 km/h G2 | Strecke 1412 m | Bester #1 0 m | Modell apex_v431 | FPS 27
+20:13:58 Versuch #2 | 2 km/h G-1 | Strecke 1720 m | Bester #1 0 m | Modell apex_v431 | FPS 17
+20:14:30 Versuch #2 | 52 km/h G1 | Strecke 1981 m | Bester #1 0 m | Modell apex_v431 | FPS 14
+20:15:01 Versuch #2 | 11 km/h G1 | Strecke 2333 m | Bester #1 0 m | Modell apex_v431 | FPS 22
+20:15:31 Versuch #2 | 0 km/h G1 | Strecke 2476 m | Bester #1 0 m | Modell apex_v431 | FPS 24
+20:16:02 Versuch #2 | 0 km/h G1 | Strecke 2522 m | Bester #1 0 m | Modell apex_v431 | FPS 18
