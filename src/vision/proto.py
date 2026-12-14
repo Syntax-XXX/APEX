@@ -74,6 +74,11 @@ def encode_ui(rects) -> bytes:
     return ("U" + "".join("|%d,%d,%d,%d" % tuple(int(v) for v in r[:4]) for r in rects)).encode("utf-8")
 
 
+def encode_cam(rect) -> bytes:
+    """K|x,y,w,h : wo im Spielfenster das Bild der APEX-Kamera (ohne UI) liegt."""
+    return ("K|%d,%d,%d,%d" % tuple(int(v) for v in rect[:4])).encode("utf-8")
+
+
 def encode_reset(reason: str) -> bytes:
     """Encode reset message: R|reason."""
     msg = f"R|{reason}"
@@ -189,6 +194,14 @@ def decode(msg: bytes) -> dict | None:
                 return None
             d = {"type": "C", "cap": cap, "eval": eval_val}
             return d
+
+        elif msg_type == "K":
+            if len(parts) != 2:
+                return None
+            v = [float(x) for x in parts[1].split(",")]
+            if len(v) != 4 or v[2] <= 0 or v[3] <= 0:
+                return None
+            return {"type": "K", "rect": tuple(v)}
 
         elif msg_type == "U":
             rects = []

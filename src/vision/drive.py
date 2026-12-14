@@ -49,6 +49,13 @@ class FakeGrabber:
     def close(self):
         pass
 
+    def set_rect(self, rect):
+        pass
+
+
+def overlaps(a, b):
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
 
 def find_window_id(pattern):
     """groesstes Fenster, dessen Titel passt (xdotool)"""
@@ -99,6 +106,7 @@ class Link:
         self.s.settimeout(0.2)
         self.tele, self.tele_t = None, 0.0
         self.rects = []                      # UI-Fenster im Spiel (werden im Lernbild abgedeckt)
+        self.cam, self.cam_t = None, 0.0     # wo das Bild der APEX-Kamera (ohne UI) im Spielfenster liegt
         self.ends = collections.deque()
         self.n_rx = 0
         threading.Thread(target=self._rx, daemon=True).start()
@@ -119,6 +127,8 @@ class Link:
                 self.ends.append(d)
             elif d["type"] == "U":
                 self.rects = d["rects"]
+            elif d["type"] == "K":
+                self.cam, self.cam_t = d["rect"], time.time()
 
     def send(self, b):
         try:
@@ -197,7 +207,8 @@ def main():
     train_samples = 0
 
     def save_exam():
-        exp.write_text(json.dumps(exam.to_dict()))
+        if not (args.watch or args.drive):              # erzwungene Modi (Tests) aendern den Pruefungsstand nicht
+            exp.write_text(json.dumps(exam.to_dict()))
 
     def try_load():
         nonlocal model, m_mtime, m_step, tap
@@ -248,7 +259,7 @@ def main():
                 log("PRUEFUNG BESTANDEN (2/2) -> ab jetzt faehrt das Kamera-Netz selbst und lernt weiter")
             save_exam()
         else:
-            kind = {"watch": "MITLERNEN", "drive": "PRUEFUNG" if s["eval"] else "Uebung"}[ph]
+            kind = {"watch": "MITLERNEN", "mensch": "ELIAS FAEHRT", "drive": "PRUEFUNG" if s["eval"] else "Uebung"}[ph]
             log(f"{kind} #{s['n']} {s['cap']:.0f} km/h Lehrer {s['beta']:.0%}: {s['dist']:.0f} m in {s['time']:.0f} s | "
                 f"{s['reason']} | Crashs {s['crashes']} | Spur {s['lat_mean']:.2f} m, {s['lane_frac']:.0%} drin"
                 + (f" | Kamera-Netz Lenk-Abw. {s['agree_st']:.3f}" if s["student_frac"] > 0 else ""))
@@ -296,11 +307,12 @@ def main():
             time.sleep(0.002)
             continue
         now = time.time()
+        human = float(tele.get("teacher", 0)) > 1.5             # Elias faehrt selbst (APEX-Schattenmodus)
         if ep is not None and n != ep.n:                       # Versuch gewechselt ohne Ende-Paket
-            finish({"reason": "?", "dist": ep.last["prog"] if ep.last else 0, "time": ep.last["clock"] if ep.last else 0,
+            finish({"reason": "Abschnitt" if ep.cfg["phase"] == "mensch" else "?", "dist": ep.last["prog"] if ep.last else 0, "time": ep.last["clock"] if ep.last else 0,
                     "crashes": ep.last["crash"] if ep.last else 0})
         # Pruefung faellig? (laufende Mitlern-Fahrt wird dafuer beendet)
-        if ep is not None and exam.tick(now, model_ready()) == "exam":
+        if ep is not None and not human and exam.tick(now, model_ready()) == "exam":   # nie, waehrend Elias faehrt
             save_exam()
             log(f"PRUEFUNG startet: das Kamera-Netz faehrt jetzt {2} Fahrten allein (Schritt {m_step}, {train_samples} Bilder gelernt)")
             link.send(b"M|fahren")
@@ -309,8 +321,10 @@ def main():
             continue
         if ep is None:
             try_load()
-            ph = exam.phase
-            if ph == "watch":
+            ph = "mensch" if human else exam.phase
+            if ph == "mensch":
+                c = {"cap": tele["cap"], "beta": 1.0, "eval": False}      # nichts ans Spiel senden: er faehrt
+            elif ph == "watch":
                 c = {"cap": tele["cap"], "beta": 1.0, "eval": False}
                 link.send(b"M|zuschauen")
             elif ph == "exam":
@@ -322,10 +336,10 @@ def main():
                     c = {"cap": c["cap"], "beta": 1.0, "eval": False}
                 link.send(b"M|fahren")
             c["phase"] = ph
-            ep = Episode(n, c, time.strftime("%Y%m%d_%H%M%S"), has_model=model is not None, record=(ph != "exam"))
+            ep = Episode(n, c, time.strftime("%Y%m%d_%H%M%S"), has_model=model is not None, record=True)
             ring.clear()
             last_clock = None
-            if ph != "watch":
+            if ph not in ("watch", "mensch"):
                 link.send(proto.encode_config(c["cap"], c["eval"]))
             write_status(json.loads((VD / "status.json").read_text()).get("last") if (VD / "status.json").exists() else None)
         ep.last = tele
@@ -338,15 +352,22 @@ def main():
             time.sleep(0.002)
             continue
         last_clock = max(last_clock + dt_sim, clock - dt_sim)
+        if not args.fake_screen:
+            if link.cam is None or now - link.cam_t > 2.0:      # ohne APEX-Kamera-Fenster kein Lernbild (sonst UI im Bild)
+                time.sleep(0.05)
+                continue
+            grab.set_rect(link.cam)
         tg = time.perf_counter()
-        img = grab.grab(masks=link.rects)
+        img = grab.grab(masks=[r for r in link.rects if overlaps(r, link.cam)] if link.cam else link.rects)
         t_grab += time.perf_counter() - tg
         if img is None:
             continue
         ring.append(img)
         ph = ep.cfg["phase"]
         scal = net.scalars(tele)
-        lab = net.label_exec(tele) if ph == "watch" else net.label(tele)
+        # Label = Fahrlehrer (Spurmitte + Tempo, ohne Erkundungs-Rauschen, ohne schon eingerechnete Bremsregeln) - in allen
+        # Phasen gleich; beim Zuschauen sind die Situationen die von APEX, in Pruefungen die eigenen Fehler (DAgger)
+        lab = net.label(tele)
         if now >= ep.seg_end:
             ep.teacher_now = model is None or rng.random() < ep.cfg["beta"]
             ep.seg_end = now + SEG
@@ -363,8 +384,8 @@ def main():
             if tap is not None and now - t_w > 10:
                 t_w = now
                 link.send(tap.weights_packet())
-        if ph == "watch":
-            teacher = True                                    # APEX (Sensoren) faehrt, Kamera-Netz schaut zu
+        if ph in ("watch", "mensch"):
+            teacher = True                                    # APEX (Sensoren) bzw. Elias faehrt, Kamera-Netz schaut zu
             if a is not None and tele["v"] > 1.0:
                 live.append(abs(a["st"] - float(lab[0])))
                 ep.stud_frames += 1

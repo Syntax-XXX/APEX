@@ -34,6 +34,7 @@ class WindowCapture:
         self.fmts = fmts
         self.pix = self.src = None
         self.geo = None
+        self.rect = None                     # Pixel-Rechteck (x, y, w, h) statt Anteil-Ausschnitt (APEX-Kamera-Fenster)
         W2, H2 = mid
         self.dpix = self.conn.generate_id()
         self.conn.core.CreatePixmap(24, self.dpix, self.root, W2, H2, is_checked=True).check()
@@ -70,16 +71,28 @@ class WindowCapture:
         self.comp.NameWindowPixmap(self.wid, self.pix, is_checked=True).check()
         self.src = self.conn.generate_id()
         self.render.CreatePicture(self.src, self.pix, self._visual_format(attrs.visual), 0, [], is_checked=True).check()
-        top, bottom, left, right = self.crop
         W, H = self.geo.width, self.geo.height
-        self.x0, self.y0 = int(left * W), int(top * H)
-        self.cw, self.ch = int(right * W) - self.x0, int(bottom * H) - self.y0
+        if self.rect:
+            x, y, w, h = self.rect
+            self.x0, self.y0 = max(0, int(x)), max(0, int(y))
+            self.cw, self.ch = max(1, min(int(w), W - self.x0)), max(1, min(int(h), H - self.y0))
+        else:
+            top, bottom, left, right = self.crop
+            self.x0, self.y0 = int(left * W), int(top * H)
+            self.cw, self.ch = int(right * W) - self.x0, int(bottom * H) - self.y0
         W2, H2 = self.mid
         sx, sy = self.cw / W2, self.ch / H2
         # Ziel-Pixel (u, v) -> Quelle (x0 + sx*u, y0 + sy*v): Ausschnitt + Verkleinern in einem Schritt auf der GPU
         t = xcffib.render.TRANSFORM.synthetic(_fx(sx), 0, _fx(self.x0), 0, _fx(sy), _fx(self.y0), 0, 0, _fx(1))
         self.render.SetPictureTransform(self.src, t, is_checked=True).check()
         self._set_filter(self.src, self.filt)
+
+    def set_rect(self, rect):
+        """genau dieses Rechteck des Fensters aufnehmen (z.B. das Bild im Fenster "APEX Kamera")."""
+        rect = tuple(int(round(v)) for v in rect[:4])
+        if rect != self.rect:
+            self.rect = rect
+            self._bind()
 
     def size(self):
         return self.geo.width, self.geo.height

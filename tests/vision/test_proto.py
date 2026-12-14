@@ -83,6 +83,11 @@ def test_ui_rects():
     assert proto.decode(b"U|1,2,3") is None
 
 
+def test_cam_rect():
+    assert proto.decode(proto.encode_cam((20, 40, 256, 128))) == {"type": "K", "rect": (20.0, 40.0, 256.0, 128.0)}
+    assert proto.decode(b"K|1,2,0,5") is None and proto.decode(b"K|1,2") is None
+
+
 def test_garbage_returns_none():
     for m in [b"", b"X|1|2", b"T|1,2|", b"\xff\xfe", b"A|notanumber", b"E|1|x", b"C|abc|1"]:
         assert proto.decode(m) is None, m

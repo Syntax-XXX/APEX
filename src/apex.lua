@@ -5,6 +5,7 @@
 -- Features MUESSEN exakt wie src/prep.py berechnet werden (Version 1).
 local M = {}
 local im = ui_imgui
+local imUtils = require('ui/imguiUtils')
 
 local NET, spec, modelName = nil, nil, "-"
 local mode = "aus"          -- "fahrt" | "schatten" | "aus"
@@ -20,7 +21,8 @@ local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
             maxRpm = 8000, ruleShiftUp = 0.80, crashDamage = 1000, restartOnCrash = true,
             slowKmh = 10, slowTime = 20, standTime = 25, maxTime = 480,
-            dayTime = 0.1,       -- Tageszeit fest auf Tag (core_environment: 0 = Mittag, 0.5 = Mitternacht); nil = nicht anfassen
+            dayTime = 0.1,
+            camFwd = -0.14, camRight = -0.31, camUp = 0.83, camFov = 65, camW = 256, camH = 128,  -- APEX-Kamera = Motorhaube       -- Tageszeit fest auf Tag (core_environment: 0 = Mittag, 0.5 = Mitternacht); nil = nicht anfassen
             recover = true, wreckDamage = 60000, offTime = 10, wrongTime = 15, wrongLaneTime = 6, flipTime = 4, noProgTime = 45, revMax = 8, maxGearWear = 0.30, varyStart = true, laneKeep = false, maxKmh = 999,
             learn = true, noiseSt = 0.04, noiseTh = 0.18, evalEvery = 3,
             assist = 0.5, steerSmooth = 0.3, ppGain = 1.3, yawDamp = 0.08, aLat = 8.0, aBrake = 7.0 }
@@ -499,9 +501,12 @@ local function visOverlay()
     if VIS.watch and not VIS.on then
       local tr = VSF and VSF.train or {}
       local ck = tr.check or {}
-      im.TextColored(C, "VISION lernt zu  |  APEX faehrt mit Sensoren, die Kamera schaut mit")
+      local du = mode == "schatten"
+      im.TextColored(C, du and "VISION lernt von DIR  |  du faehrst, die Kamera schaut zu"
+        or "VISION lernt zu  |  APEX faehrt mit Sensoren, die Kamera schaut mit")
       if VSF and VSF.live and VSF.live.n and VSF.live.n > 0 then
-        im.Text(string.format("Kamera-Netz lenkt wie APEX: %d %% der Momente (Abweichung %.3f)",
+        im.Text(string.format(du and "Kamera-Netz lenkt wie du: %d %% der Momente (Abweichung %.3f)"
+          or "Kamera-Netz lenkt wie APEX: %d %% der Momente (Abweichung %.3f)",
           math.floor((VSF.live.same or 0) * 100 + 0.5), VSF.live.st or 0))
       else im.TextColored(Gr, "Kamera-Netz: sammelt erste Bilder") end
       im.TextColored(Gr, string.format("%d Lernschritte  |  %d Bilder gesehen  |  Lenk-Abweichung (Test) %.3f",
@@ -573,11 +578,11 @@ local function drawOverlay()
     im.TextColored(GREY, string.format("(Limit %d)", math.floor(P.maxKmh or 0))); im.SameLine()
     im.Text(string.format("  Gang %s   %4.0f U/min", tostring(E.gear or "-"), E.rpm or 0))
     if mode == "schatten" then
-      local dSt, dTh, dBr = math.abs(O.st - (E.st or 0)), math.abs(O.th - (E.th or 0)), math.abs(O.br - (E.br or 0))
+      local dSt, dTh, dBr = math.abs((O.st or 0) - (E.st or 0)), math.abs((O.th or 0) - (E.th or 0)), math.abs((O.br or 0) - (E.br or 0))
       im.TextColored(GREY, "             APEX            Du")
-      bar("Lenkung", O.st, -1, 1, col(dSt, 0.1, 0.25)); im.SameLine(); im.Text(string.format("%+.2f", E.st or 0))
-      bar("Gas", O.th, 0, 1, col(dTh, 0.15, 0.35)); im.SameLine(); im.Text(string.format("%.2f", E.th or 0))
-      bar("Bremse", O.br, 0, 1, col(dBr, 0.15, 0.35)); im.SameLine(); im.Text(string.format("%.2f", E.br or 0))
+      bar("Lenkung", O.st or 0, -1, 1, col(dSt, 0.1, 0.25)); im.SameLine(); im.Text(string.format("%+.2f", E.st or 0))
+      bar("Gas", O.th or 0, 0, 1, col(dTh, 0.15, 0.35)); im.SameLine(); im.Text(string.format("%.2f", E.th or 0))
+      bar("Bremse", O.br or 0, 0, 1, col(dBr, 0.15, 0.35)); im.SameLine(); im.Text(string.format("%.2f", E.br or 0))
       bar("Kupplung", O.cl or 0, 0, 1, col(math.abs((O.cl or 0) - (E.cl or 0)), 0.2, 0.4)); im.SameLine(); im.Text(string.format("%.2f", E.cl or 0))
       im.TextColored(O.shOk and GREEN or RED, string.format("Schalten  APEX %s / du %s", SHN[O.sh] or "-", SHN[O.userSh] or "-"))
       local a = S.agree or {}
@@ -1018,7 +1023,17 @@ local VB_IMG, VB_IMG_FOR = nil, nil
 local function drawVisionBrain()
   if not showBrain or mode == "aus" or not (VIS.on or VIS.watch) then return end
   local Wd, Ad = VIS.vbW, VIS.vbA
-  if not Wd or not Ad or not Wd.n or not Ad.a or visNow() - (VIS.vbT or 0) > 3 then return end
+  if not Wd or not Ad or not Wd.n or not Ad.a or visNow() - (VIS.vbT or 0) > 3 then
+    -- Fenster trotzdem zeigen (sonst sucht man es): Hinweis statt Neuronen
+    im.SetNextWindowBgAlpha(0.82)
+    im.SetNextWindowPos(im.ImVec2(800, 560), im.Cond_FirstUseEver)
+    if im.Begin("APEX Vision Gehirn", nil, im.WindowFlags_AlwaysAutoResize + im.WindowFlags_NoFocusOnAppearing) then
+      visRect("vbrain")
+      im.TextColored(im.ImVec4(0.7, 0.7, 0.7, 1), "wartet auf das Kamera-Netz (Python-Fahrer laeuft ohne Netz oder startet gerade)")
+    end
+    im.End()
+    return
+  end
   local W, H = 760, 380
   im.SetNextWindowBgAlpha(0.82)
   im.SetNextWindowPos(im.ImVec2(800, 560), im.Cond_FirstUseEver)
@@ -1113,6 +1128,43 @@ function M.brain(on) showBrain = on ~= false return "Gehirn " .. tostring(showBr
 
 -- ---------- Hauptschleife ----------
 local lastSt, lastUserGear = 0, nil
+-- APEX-Kamera: eigene Render-Ansicht fest an der Motorhaube, OHNE UI (Overlay, Apps, Fenster). Das Bild erscheint im
+-- verschiebbaren Fenster "APEX Kamera" und genau dieses Bild nimmt Python auf -> die Spielkamera/UI ist frei waehlbar.
+local CAM = { name = "apexKamera" }
+local function camDestroy()
+  if CAM.rv then pcall(function() RenderViewManagerInstance:destroyView(CAM.rv) end) end
+  CAM.rv, CAM.rect = nil, nil
+end
+local function camUpdate()
+  if not (VIS.on or VIS.watch) or not veh or not im or not RenderViewManagerInstance then return end
+  local w, h = P.camW, P.camH
+  if not CAM.rv then
+    CAM.rv = RenderViewManagerInstance:getOrCreateView(CAM.name)
+    CAM.rv.luaOwned = true
+    CAM.rv.renderCubemap = false
+    CAM.rv.resolution = Point2I(w, h)
+    CAM.rv.viewPort = RectI(0, 0, w, h)
+    CAM.rv.namedTexTargetColor = CAM.name
+    CAM.rv.frustum = Frustum.construct(false, math.rad(P.camFov), w / h, 0.1, 1500)
+    CAM.rv.fov = P.camFov
+    CAM.rv.renderEditorIcons = false
+  end
+  local p, d, u = V(veh:getPosition()), V(veh:getDirectionVector()), V(veh:getDirectionVectorUp())
+  local rgt = d:cross(u)
+  local q = quatFromDir(d, u)
+  local mat = QuatF(q.x, q.y, q.z, q.w):getMatrix()
+  mat:setPosition(p + d * P.camFwd + rgt * P.camRight + u * P.camUp)
+  CAM.rv.cameraMatrix = mat
+  im.SetNextWindowPos(im.ImVec2(20, 20), im.Cond_FirstUseEver)
+  if im.Begin("APEX Kamera", nil, im.WindowFlags_AlwaysAutoResize + im.WindowFlags_NoFocusOnAppearing) then
+    local cp = im.GetCursorScreenPos()
+    local tex = imUtils.texObj("#" .. CAM.name)
+    if tex and tex.tex then im.Image(tex.tex:getID(), im.ImVec2(w, h)) end
+    CAM.rect = { cp.x, cp.y, w, h, os.clock() }
+  end
+  im.End()
+end
+
 -- Kreuzungen der aktuellen Route (Strecke ab Routenbeginn), fuer den Navi-Befehl
 local function visJunctions()
   if VIS.keysRef == O.routeKeys and VIS.pathRef == path then return end
@@ -1169,7 +1221,7 @@ local function visAction()
   return a.st, a.th, a.br, a.cl, (a.sh > 0.5 and 1 or (a.sh < -0.5 and -1 or 0)), a.rv
 end
 -- Fahrlehrer: Spurmitte (Pure Pursuit + Gierdaempfung), Tempo aus Kurve/Limit/Vordermann, sanft, Schalten nach Drehzahl
-local function visAfter(f, latE, v, yaw, gear, xst, xth, xbr, xcl, xsh, xrv, lat)
+local function visAfter(f, latE, v, yaw, gear, xst, xth, xbr, xcl, xsh, xrv, lat, human)
   local smax = clamp(7 / (v + 3), 0.25, 1)
   local tSt = clamp((O.pp or 0) + 0.08 * yaw, -smax, smax)
   local vT = (O.vlim or 30) / 3.6
@@ -1191,12 +1243,21 @@ local function visAfter(f, latE, v, yaw, gear, xst, xth, xbr, xcl, xsh, xrv, lat
   local tCl, tRv = xcl, 0
   if O.rev then tSt, tTh, tBr, tRv = xst, xth, xbr, (O.rev.by == "Regel") and 1 or 0 end   -- Befreiung wie die Regel
   if O.launch then tTh = math.max(tTh, xth) end
+  local n = A.n
+  if human then
+    -- Elias faehrt: Lehrer = seine Eingaben; Navi unbekannt (er faehrt, wohin er will) -> "Spur folgen";
+    -- alle 60 s ein neuer Abschnitt (n), damit der Trainer die Bilder laufend bekommt; teacher = 2 heisst "Mensch"
+    tSt, tTh, tBr, tCl, tSh, tRv = xst, xth, xbr, xcl, xsh, xrv
+    VIS.hseg = VIS.hseg or 1
+    if clock - (VIS.hsegT or 0) > 60 or clock < (VIS.hsegT or 0) then VIS.hseg, VIS.hsegT = VIS.hseg + 1, clock end
+    n = 100000 + VIS.hseg
+  end
   VIS.lab = { st = tSt, th = tTh, br = tBr, cl = tCl, sh = tSh, rv = tRv }
   local offLim = P.laneKeep and math.max(4, (rad[idx] or 4) + 1.5) or 10
-  VIS.cmd = visCmd()
-  local nums = { A.n, clock, v, rpm, P.maxRpm, gear, P.maxKmh or 0, VIS.cmd, tSt, tTh, tBr, tCl, tSh, tRv,
+  VIS.cmd = human and 0 or visCmd()
+  local nums = { n, clock, v, rpm, P.maxRpm, gear, P.maxKmh or 0, VIS.cmd, tSt, tTh, tBr, tCl, tSh, tRv,
                  xst, xth, xbr, xcl, xsh, xrv, latE or 0, f[39] or 0, S.prog or 0, S.crashes or 0,
-                 (lat or 0) > offLim and 1 or 0, VIS.byTeacher and 1 or 0 }
+                 (lat or 0) > offLim and 1 or 0, human and 2 or (VIS.byTeacher and 1 or 0) }
   local q = {}
   for i = 1, #nums do q[i] = string.format("%.4f", nums[i]) end
   local fs = {}
@@ -1211,6 +1272,9 @@ local function visAfter(f, latE, v, yaw, gear, xst, xth, xbr, xcl, xsh, xrv, lat
       if nowc - w[5] < 1 then rs[#rs + 1] = string.format("%.0f,%.0f,%.0f,%.0f", w[1], w[2], w[3], w[4]) end
     end
     visSend("U|" .. table.concat(rs, "|"))
+    if CAM.rect and nowc - CAM.rect[5] < 1 then
+      visSend(string.format("K|%.0f,%.0f,%.0f,%.0f", CAM.rect[1], CAM.rect[2], CAM.rect[3], CAM.rect[4]))
+    end
   end
 end
 
@@ -1224,7 +1288,12 @@ local function onUpdate(dtReal, dtSim)
   veh = be:getPlayerVehicle(0)
   if not veh then return end
   veh:queueLuaCommand(VEH_QUERY)
-  drawOverlay()
+  local okO, errO = pcall(drawOverlay)                 -- ein Anzeigefehler darf nie das Fahren/Lernen stoppen
+  if not okO then
+    if not O.ovErr then O.ovErr = true; log("E", "apex", "Overlay: " .. tostring(errO)) end
+  end
+  local okC, errC = pcall(camUpdate)
+  if not okC and not O.camErr then O.camErr = true; log("E", "apex", "APEX-Kamera: " .. tostring(errC)) end
   local okV, errV = pcall(drawVisionBrain)
   if not okV and not O.vbErr then O.vbErr = true; log("E", "apex", "Vision-Gehirn: " .. tostring(errV)) end
   local okB, errB = pcall(drawBrain)
@@ -1560,6 +1629,9 @@ local function onUpdate(dtReal, dtSim)
       O.shOk = (sh == userSh) or (sh == 0 and userSh == 0)
       if sh ~= 0 or userSh ~= 0 then agree("Schalten", sh == userSh) end
     end
+    if VIS.watch then                                -- Kamera-Netz schaut Elias beim Fahren zu
+      visAfter(f, latE, v, yaw, ug or 0, E.st or 0, E.th or 0, E.br or 0, E.cl or 0, userSh, (ug == -1) and 1 or 0, lat, true)
+    end
   end
   O.st, O.th, O.br, O.cl = st, th, br, cl
 
@@ -1668,7 +1740,8 @@ local function begin(newMode, opts)
     return "APEX freie Fahrt (" .. modelName .. "): Start an neuem Startpunkt"
   end
   if not planRoute() then
-    if opts.free then mode = newMode; newAttempt("Start"); return "APEX freie Fahrt: springe an zufaelligen Start" end
+    if opts.free and newMode == "fahrt" then mode = newMode; newAttempt("Start"); return "APEX freie Fahrt: springe an zufaelligen Start" end
+    if newMode == "schatten" then mode = newMode return "APEX schaut zu (Route folgt, sobald du auf einer Strasse bist)" end
     return "keine Route"
   end
   mode = newMode
@@ -1706,6 +1779,18 @@ function M.test(opts)
   return begin("fahrt", opts) .. " [TEST: Echtzeit, ohne Zufall]"
 end
 function M.shadow(opts) return begin("schatten", opts) end
+-- Elias faehrt selbst, das Kamera-Netz schaut zu und lernt seine Eingaben (kein Eingriff ins Auto, Echtzeit)
+function M.mensch()
+  M._keepAutopilot = false
+  M.stop()                                         -- autopilot.txt = aus -> Waechter startet nichts neu
+  local cf = io.open("apex/champion.txt", "r") or io.open("apex/current.txt", "r")   -- Gehirn-Anzeige = Champion
+  local cur = cf and (cf:read("*l") or ""):gsub("%s", "") or "apex_v1"
+  if cf then cf:close() end
+  local r = begin("schatten", { free = true, model = cur })
+  local rv = M.vision("zuschauen")
+  showBrain = true
+  return r .. " | " .. rv .. " | du faehrst"
+end
 function M.stop()
   if mode == "fahrt" and veh then send(0, 0, 1) end
   be:setSimulationTimeScale(1)
@@ -1741,6 +1826,7 @@ function M.vision(on)
   if on == false then
     VIS.on = false
     visClose()
+    camDestroy()
     if VIS.oldAssist then P.assist = VIS.oldAssist end
     return "Vision aus"
   end
@@ -1802,5 +1888,5 @@ function M._test(name, x) loadNet(name or "apex_v1") return jsonEncode(forward(x
 
 M.onUpdate = onUpdate
 -- beim Entladen (Neuladen von apex.lua) den UDP-Port freigeben, sonst ist 47801 fuer die neue Instanz belegt
-M.onExtensionUnloaded = function() visClose() end
+M.onExtensionUnloaded = function() visClose(); camDestroy() end
 return M

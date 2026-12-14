@@ -23,7 +23,8 @@ GP, MP = 48801, 48802
 
 
 class FakeGame:
-    def __init__(self, attempt_s=4.0, speed=8.0, crash_when_student=False):
+    def __init__(self, attempt_s=4.0, speed=8.0, crash_when_student=False, human=False):
+        self.human = human
         self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.s.bind(("127.0.0.1", GP))
         self.s.settimeout(0.01)
@@ -66,11 +67,13 @@ class FakeGame:
                               ("127.0.0.1", MP))
                 n, t0, self.reset, self.crash = n + 1, time.time(), None, 0
                 continue
-            t = dict(n=n, clock=clock, v=8.0, rpm=3000, maxrpm=8000, gear=2, cap=self.cap, cmd=0,
+            t = dict(n=100000 + n if self.human else n, clock=clock, v=8.0, rpm=3000, maxrpm=8000, gear=2, cap=self.cap, cmd=0,
                      t_st=0.2 * math.sin(clock), t_th=0.4, t_br=0.0, t_cl=0.0, t_sh=0, t_rv=0,
                      x_st=0, x_th=0.4, x_br=0, x_cl=0, x_sh=0, x_rv=0,
-                     lat=0.1, head=0.0, prog=self.speed * clock, crash=self.crash, off=0, teacher=self.teacher)
+                     lat=0.1, head=0.0, prog=self.speed * clock, crash=self.crash, off=0, teacher=2 if self.human else self.teacher)
             self.s.sendto(proto.encode_tele(t, np.zeros(100, np.float32)), ("127.0.0.1", MP))
+            if self.human:
+                self.s.sendto(proto.encode_cam((0, 0, 256, 128)), ("127.0.0.1", MP))
             time.sleep(1 / 30)
 
     def close(self):
@@ -105,9 +108,30 @@ def test_watch_mode_learns_from_apex_without_steering(tmp_path):
         eps = sorted(p for p in (tmp_path / "episodes").iterdir() if (p / "meta.npz").exists())
         assert len(eps) >= 2
         m = np.load(eps[0] / "meta.npz")
-        assert np.allclose(m["label"][:, 1], 0.4) and np.allclose(m["label"][:, 0], 0.0)   # = was APEX tat (x_*)
+        # Label = Fahrlehrer (t_*): Gas 0.4, Lenkung 0.2*sin(Zeit) - nicht die ausgefuehrte Aktion (x_st = 0)
+        assert np.allclose(m["label"][:, 1], 0.4) and np.abs(m["label"][:, 0]).max() > 0.05
         n = int(json.loads((eps[1] / "summary.json").read_text())["n"])        # eps[0] begann vor dem Fahrer-Start
         assert 65 <= n <= 80, n                                                # ~15 Bilder pro Spielsekunde (5 s)
+    finally:
+        game.close()
+
+
+@pytest.mark.slow
+def test_human_drives_camera_learns_his_inputs(tmp_path):
+    """Elias faehrt (teacher=2, Abschnitte n=100000+k): nichts ans Spiel senden, Bilder mit SEINEN Eingaben aufzeichnen."""
+    game = FakeGame(attempt_s=4.0, human=True)
+    try:
+        out = run_for(["src/vision/drive.py", "--fake-screen"], tmp_path, 12)
+        assert "Traceback" not in out, out
+        assert not [d for d in game.rx if d["type"] in ("A", "C", "R", "M")], game.rx[:5]   # greift NIE ein
+        assert not [b for b in game.raw if b.startswith(b"M|")]
+        eps = sorted(p for p in (tmp_path / "episodes").iterdir() if (p / "summary.json").exists())
+        assert len(eps) >= 2
+        ss = [json.loads((p / "summary.json").read_text()) for p in eps]
+        assert all(s["src"] == "mensch" for s in ss), ss
+        m = np.load(eps[0] / "meta.npz")
+        assert np.allclose(m["label"][:, 1], 0.4) and np.abs(m["label"][:, 0]).max() > 0.05
+        assert "ELIAS FAEHRT" in (tmp_path / "vision.log").read_text()
     finally:
         game.close()
 
@@ -170,7 +194,7 @@ def test_exam_loop_pass_switches_to_vision_driving(tmp_path):
         assert any(p.startswith(b"N|") for p in game.raw) and any(p.startswith(b"W|") for p in game.raw)
         srcs = [json.loads((p / "summary.json").read_text())["src"] for p in (tmp_path / "episodes").iterdir()
                 if (p / "summary.json").exists()]
-        assert "exam" not in srcs and "watch" in srcs                     # Pruefungsfahrten nicht aufgezeichnet
+        assert "exam" in srcs and "watch" in srcs                         # Pruefungsfahrten = eigene Fehler -> Lernstoff
     finally:
         game.close()
 
