@@ -151,6 +151,11 @@ def main():
         tmp = S.GAME / "train_status.json.tmp"
         tmp.write_text(json.dumps(out)); tmp.replace(S.GAME / "train_status.json")
     while True:
+        if STOP[0]:                                   # SIGTERM: Kritiker sichern, dann sauber beenden
+            if "lc" in locals() and torch.isfinite(lc):
+                torch.save({"state": critic.state_dict(), "nf": NF, "nstep": NSTEP}, CK)
+            S.log(f"DAUER-TRAINER beendet (Kritiker gespeichert, {steps} Schritte)")
+            sys.exit(0)
         if time.time() - t_status > 10:
             t_status = time.time()
             try: write_status()
@@ -219,7 +224,11 @@ def main():
                 torch.save({"state": critic.state_dict(), "nf": NF, "nstep": NSTEP}, CK)
 
 
+STOP = [False]
+
 if __name__ == "__main__":
+    import signal
+    signal.signal(signal.SIGTERM, lambda *a: STOP.__setitem__(0, True))
     try:
         os.setpriority(os.PRIO_PROCESS, 0, 10)   # Spiel-Physik hat Vorrang vor dem Trainer
     except Exception:

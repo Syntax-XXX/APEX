@@ -19,7 +19,7 @@ local showOverlay = true
 local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
             maxRpm = 8000, ruleShiftUp = 0.80, crashDamage = 1000, restartOnCrash = true,
-            slowKmh = 10, slowTime = 10, maxTime = 480, maxGearWear = 0.30, varyStart = true, laneKeep = false, maxKmh = 999,
+            slowKmh = 10, slowTime = 10, standTime = 15, maxTime = 480, maxGearWear = 0.30, varyStart = true, laneKeep = false, maxKmh = 999,
             learn = true, noiseSt = 0.04, noiseTh = 0.18, evalEvery = 3,
             assist = 0.5, steerSmooth = 0.3, ppGain = 1.3, yawDamp = 0.08, aLat = 8.0, aBrake = 7.0 }
 -- ---------- Lernprotokoll ----------
@@ -449,6 +449,7 @@ local function drawOverlay()
         (S.t or 0) > 0 and math.floor((S.dist or 0) / S.t * 3.6) or 0, math.floor(S.vmax or 0)))
       im.TextColored((S.crashes or 0) > 0 and RED or GREEN, string.format("Unfaelle %d   Abfluege %d   Schaltungen %d", S.crashes or 0, S.offs or 0, S.shifts or 0))
       if (O.slowT or 0) > 2 then im.TextColored(RED, string.format("unter %d km/h seit %.0f s (Neustart bei %d s)", P.slowKmh, O.slowT, P.slowTime)) end
+      if (O.standT or 0) > 3 then im.TextColored(RED, string.format("steht seit %.0f s (Reset bei %d s)", O.standT, P.standTime)) end
       if O.lastReason then im.TextColored(RED, "Letzter Versuch endete: " .. O.lastReason) end
       local n = #A.list
       if n > 0 then
@@ -560,7 +561,7 @@ function pickGoodStarts(seed, n)
     local c = useHard and table.remove(hard, math.random(#hard)) or table.remove(cand, math.random(#cand))
     -- Richtung = wohin eine echte Route von hier fuehrt (kein Wenden noetig)
     local p = map.getPath(c.k, keys[math.random(#keys)], 0.7)
-    if p and #p > 6 then
+    if p and #p > 6 and not sharpTurn(m, p) then     -- Startrichtung nur aus wendefreier Route
       local j = 2
       while j < #p and (m.nodes[p[j]].pos - c.pos):length() < 12 do j = j + 1 end
       local d = vec3(m.nodes[p[j]].pos.x - c.pos.x, m.nodes[p[j]].pos.y - c.pos.y, 0)
@@ -653,6 +654,7 @@ local function newAttempt(reason)
   lapStart = 0
   SQ = nil
   O.rev, O.revN, O.stuckOut, O.blockT, O.wrongLaneT, O.engineDead, O.crankN = nil, 0, false, 0, 0, false, 0
+  O.standT, slowT = 0, 0
   prevCum = nil
   isEval = P.evalEvery > 0 and (A.n % P.evalEvery == 0)
 end
@@ -774,7 +776,14 @@ local function onUpdate(dtReal, dtSim)
       if planRoute() then O.planFails = 0
       else
         O.planFails = (O.planFails or 0) + 1
-        if O.planFails >= 3 and mode == "fahrt" then O.planFails = 0; newAttempt("keine Route") end
+        if O.planFails >= 3 and mode == "fahrt" then
+          O.planFails = 0
+          -- Startpunkt ohne brauchbare Route: fuer diese Generation streichen (sonst kostet er jeden 6. Start)
+          if O.free and O.starts and #O.starts > 2 and O.startSlot and clock == 0 then
+            table.remove(O.starts, O.startSlot); O.droppedStarts = (O.droppedStarts or 0) + 1
+          end
+          newAttempt("keine Route")
+        end
       end
     end
     if mode == "fahrt" then send(0, 0, 1, 1) end
@@ -1060,6 +1069,8 @@ local function onUpdate(dtReal, dtSim)
     O.wrongLane = laneOff > 0 and latE < -(laneOff + 0.8) and v > 2
     if O.wrongLane then O.wrongLaneT = (O.wrongLaneT or 0) + dt else O.wrongLaneT = 0 end
     if v * 3.6 < P.slowKmh and not legitSlow then slowT = slowT + dt else slowT = 0 end
+    -- Stillstand ohne Ausnahme (auch beim Anfahren): sonst steht er ewig, wenn das Netz kein Gas gibt
+    if v < 0.5 then O.standT = (O.standT or 0) + dt else O.standT = 0 end
     O.slowT = slowT
     local hd = math.abs(f[39] or 0)                  -- Winkel Auto <-> Strasse
     if hd > 1.75 and v > 2 then O.wrongT = (O.wrongT or 0) + dt else O.wrongT = 0 end
@@ -1075,11 +1086,12 @@ local function onUpdate(dtReal, dtSim)
     elseif O.wrongLaneT > 3.0 then why = "falsche Spur"
     elseif O.stuckOut then why = "festgesteckt"
     elseif O.engineDead then why = "Motor springt nicht an"
+    elseif (O.standT or 0) > P.standTime then why = "steht"
     elseif slowT > P.slowTime then why = "zu langsam"
     elseif clock > P.maxTime then why = "Zeitlimit" end
     if why then
       S.gearKills = (S.gearKills or 0) + (gearDead and 1 or 0)
-      slowT, offT, O.wrongT, O.flipT, O.wrongLaneT = 0, 0, 0, 0, 0
+      slowT, offT, O.wrongT, O.flipT, O.wrongLaneT, O.standT = 0, 0, 0, 0, 0, 0
       O.rev, O.revN, O.stuckOut, O.blockT, O.engineDead, O.crankN = nil, 0, false, 0, false, 0
       newAttempt(why)
       O.lastReason = why
@@ -1113,6 +1125,10 @@ local function begin(newMode, opts)
   S.netShifts, S.ruleShifts = 0, 0
   if newMode == "fahrt" and P.learn then logOpen() end
   if #path == 0 and ROUTE then mode = newMode return "APEX " .. newMode .. " (" .. modelName .. ") auf Elias-Runde " .. math.floor(ROUTE.length) .. " m" end
+  if opts.free and P.learn and newMode == "fahrt" then
+    mode = newMode; newAttempt("Start")
+    return "APEX freie Fahrt (" .. modelName .. "): Start an neuem Startpunkt"
+  end
   if not planRoute() then
     if opts.free then mode = newMode; newAttempt("Start"); return "APEX freie Fahrt: springe an zufaelligen Start" end
     return "keine Route"
@@ -1156,6 +1172,12 @@ function M.stop()
   if not M._keepAutopilot then setAutopilot(false) end
   mode = "aus"
   return "APEX gestoppt"
+end
+-- Auto-Reset: Versuch beenden und an neuen Startpunkt setzen (Waechter / von Hand)
+function M.reset(why)
+  if mode ~= "fahrt" or not veh then return "APEX laeuft nicht" end
+  newAttempt(why or "Reset")
+  return "Reset -> Versuch #" .. A.n
 end
 function M.overlay(on) showOverlay = on ~= false return "Overlay " .. tostring(showOverlay) end
 function M.set(opts) for k, v in pairs(opts or {}) do P[k] = v end return jsonEncode(P) end

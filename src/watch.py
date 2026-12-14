@@ -168,8 +168,13 @@ while True:
             problem("steht", f"Versuch #{att} kommt seit {INTERVAL}s nicht vorwaerts ({dist:.0f} m)")
             last["stuck"] += 1
             if ap and last["stuck"] >= 2:
-                lua("return apex.stop()"); time.sleep(1)
-                log(f"AUTO-NEUSTART von APEX: {lua('return apex.start({free=true})')}")
+                # erst Auto-Reset (neuer Startpunkt), nur wenn das nicht geht: APEX komplett neu starten
+                r = lua('return apex.reset("steht (Waechter)")')
+                if r and str(r).startswith("Reset"):
+                    log(f"AUTO-RESET: {r}")
+                else:
+                    lua("return apex.stop()"); time.sleep(1)
+                    log(f"AUTO-NEUSTART von APEX: {lua('return apex.start({free=true})')}")
                 last["stuck"] = 0
         else:
             ok("steht"); last["stuck"] = 0

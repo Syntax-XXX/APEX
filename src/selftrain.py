@@ -22,7 +22,7 @@ dev = torch.device("cuda:1" if torch.cuda.device_count() > 1 else ("cuda" if tor
 # ---- Grenzen / Hyperparameter ----
 INTERVAL = float(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1][0].isdigit() else 20
 GAMMA = 0.97            # pro 0,1 s  -> Horizont ~3 s
-PENALTY = {"Crash": 60, "Abflug": 60, "von der Strasse": 60, "Ueberschlag": 60, "Getriebe": 60, "falsche Richtung": 40, "falsche Spur": 40, "festgesteckt": 30, "zu langsam": 30, "Motor springt nicht an": 0, "Zeitlimit": 0}
+PENALTY = {"Crash": 60, "Abflug": 60, "von der Strasse": 60, "Ueberschlag": 60, "Getriebe": 60, "falsche Richtung": 40, "falsche Spur": 40, "festgesteckt": 30, "zu langsam": 30, "steht": 30, "Motor springt nicht an": 0, "Zeitlimit": 0}
 BETA = 1.0              # Temperatur der Gewichtung (in Std-Abweichungen)
 W_MAX = 20.0            # max. Gewicht pro Sample
 MAX_SELF = 300_000      # nur die neuesten eigenen Samples (Speicher/Tempo)
