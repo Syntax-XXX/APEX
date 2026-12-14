@@ -21,8 +21,9 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from vision import net, proto, store  # noqa: E402
+from vision import brain, net, proto, store  # noqa: E402
 from vision.curriculum import Coach  # noqa: E402
+from vision.exam import ExamLoop  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 VD = Path(os.environ.get("APEX_VISION_DIR", ROOT / "vision"))
@@ -66,6 +67,8 @@ def find_window_id(pattern):
         pass
 GAME_DIR = Path(os.environ.get("APEX_GAME_DIR", Path.home() / ".local/share/BeamNG/BeamNG.drive/current/apex"))
 SEG = 3.0                    # s: so lange faehrt einer am Stueck (Lehrer oder Schueler)
+MIN_STEPS = int(os.environ.get("APEX_VISION_EXAM_MIN_STEPS", 3000))     # erst pruefen, wenn das Netz genug gelernt hat
+MIN_FRAMES = int(os.environ.get("APEX_VISION_EXAM_MIN_FRAMES", 30000))
 IN_LANE = 0.9                # m: |Abstand zur Spurmitte| darunter = in der Spur
 STOP = False
 
@@ -125,9 +128,10 @@ class Link:
 
 
 class Episode:
-    def __init__(self, n, cfg, stamp, has_model=False):
+    def __init__(self, n, cfg, stamp, has_model=False, record=True):
         self.n, self.cfg, self.has_model = n, cfg, has_model
-        self.writer = store.EpisodeWriter(EPS, f"{stamp}_n{int(n):05d}", H=net.H, W=net.W)
+        # Pruefungsfahrten werden nicht aufgezeichnet (anderes Label: dort gibt es kein "was APEX tat")
+        self.writer = store.EpisodeWriter(EPS, f"{stamp}_n{int(n):05d}", H=net.H, W=net.W) if record else None
         self.frames = 0
         self.lat_sum = 0.0
         self.in_lane = 0
@@ -141,6 +145,7 @@ class Episode:
     def summary(self, end):
         f = max(1, self.frames)
         return {"n": int(self.n), "eval": bool(self.cfg["eval"]), "cap": self.cfg["cap"], "beta": self.cfg["beta"],
+                "src": self.cfg.get("phase", "watch"),
                 "reason": end.get("reason", "?"), "dist": float(end.get("dist", 0)), "time": float(end.get("time", 0)),
                 "crashes": int(end.get("crashes", 0)), "lat_mean": self.lat_sum / f, "lane_frac": self.in_lane / f,
                 "student_frac": self.stud_frames / f,
@@ -152,14 +157,19 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-model", action="store_true", help="nur Fahrlehrer fahren lassen (Daten sammeln)")
     ap.add_argument("--fake-screen", action="store_true", help="Testbild statt Bildschirm")
-    ap.add_argument("--watch", action="store_true",
-                    help="Mitlernen: APEX faehrt mit Sensoren, das Kamera-Netz lernt aus dem, was APEX tut (keine Steuerung)")
+    ap.add_argument("--watch", action="store_true", help="nur Mitlernen (keine Pruefungen)")
+    ap.add_argument("--drive", action="store_true", help="Kamera-Netz faehrt (Fahrlehrer-Plan), ohne Pruefungs-Loop")
     args = ap.parse_args()
     signal.signal(signal.SIGTERM, lambda *a: globals().__setitem__("STOP", True))
     cfg = load_cfg()
     EPS.mkdir(parents=True, exist_ok=True)
-    stp = VD / "state.json"
+    stp, exp = VD / "state.json", VD / "exam.json"
     coach = Coach(state=json.loads(stp.read_text()) if stp.exists() else None)
+    exam = ExamLoop(state=json.loads(exp.read_text()) if exp.exists() else None, now=time.time())
+    if args.watch:
+        exam.phase = "watch"
+    if args.drive:
+        exam.phase = "drive"
     if args.fake_screen:
         wid, grab = 0, FakeGrabber()
     else:
@@ -169,10 +179,11 @@ def main():
             log("FEHLER: Spielfenster nicht gefunden")
             return
         grab = xcap.WindowCapture(wid, crop=tuple(cfg["crop"]), mid=tuple(cfg["mid"]), out=(net.W, net.H))
-    log(f"VISION-{'MITLERNEN' if args.watch else 'FAHRER'}: Fenster {wid} (GPU-Aufnahme), Ausschnitt {cfg['crop']}, "
-        f"{cfg['hz']} Bilder pro Spielsekunde, Geraet {DEV} | {coach.status()}")
+    log(f"VISION: Fenster {wid} (GPU-Aufnahme), Ausschnitt {cfg['crop']}, {cfg['hz']} Bilder pro Spielsekunde, "
+        f"Geraet {DEV} | Phase {exam.phase} | {exam.status(time.time())}")
     link = Link()
     model, m_mtime, m_step = None, 0.0, 0
+    tap = None
     rng = np.random.default_rng()
     ring = collections.deque(maxlen=net.K)
     ep = None
@@ -182,10 +193,14 @@ def main():
     ended_n = None
     t_stat, n_loop, t_grab = time.time(), 0, 0.0
     live = collections.deque(maxlen=900)       # |Kamera-Netz-Lenkung - APEX-Lenkung| der letzten ~60 s
-    t_live = 0.0
+    t_live = t_w = t_n = 0.0
+    train_samples = 0
+
+    def save_exam():
+        exp.write_text(json.dumps(exam.to_dict()))
 
     def try_load():
-        nonlocal model, m_mtime, m_step
+        nonlocal model, m_mtime, m_step, tap
         p = MD / "student_latest.pt"
         if args.no_model or not p.exists():
             return
@@ -194,39 +209,66 @@ def main():
             try:
                 model, meta = net.load(p, DEV)
                 m_mtime, m_step = mt, int(meta.get("step", 0))
+                if tap:
+                    tap.close()
+                tap = brain.BrainTap(model)
+                link.send(tap.weights_packet())
                 log(f"Schueler-Modell geladen (Schritt {m_step})")
             except Exception as ex:  # halbe Datei o. ae. -> beim naechsten Versuch
                 log(f"WARNUNG: Modell nicht ladbar: {ex!r}")
 
+    def model_ready():
+        return model is not None and m_step >= MIN_STEPS and train_samples >= MIN_FRAMES
+
     def finish(end):
-        nonlocal ep
+        nonlocal ep, coach
         if ep is None:
             return
         s = ep.summary(end)
-        ep.writer.close(s)
+        ph = ep.cfg["phase"]
+        if ep.writer:
+            ep.writer.close(s)
         msg = None
-        if ep.has_model and not args.watch:                # erst ab dem ersten Schueler-Modell zaehlt der Plan
+        if ph == "drive" and ep.has_model:
             msg = coach.report({"eval": s["eval"], "dist": s["dist"], "time": s["time"], "crashes": s["crashes"],
                                 "reason": s["reason"], "lat_mean": s["lat_mean"], "lane_frac": s["lane_frac"]})
             stp.write_text(json.dumps(coach.to_dict()))
-        kind = "MITLERNEN" if args.watch else ("PRUEFUNG" if s["eval"] else "Uebung")
-        log(f"{kind} #{s['n']} {s['cap']} km/h Lehrer {s['beta']:.0%}: {s['dist']:.0f} m in {s['time']:.0f} s | {s['reason']} | "
-            f"Crashs {s['crashes']} | Spur {s['lat_mean']:.2f} m, {s['lane_frac']:.0%} drin | Schueler {s['student_frac']:.0%}"
-            + (f", Lenk-Abw. {s['agree_st']:.3f}" if s['student_frac'] > 0 else "")
-            + (" -> BESTANDEN" if s["eval"] and coach.passed(s) else ""))
+        if ph == "exam":
+            res = exam.report(s, time.time())
+            ok = exam.runs[-1]["passed"] if exam.runs else (exam.history and exam.history[-1]["runs"][-1]["passed"])
+            log(f"PRUEFUNGSFAHRT #{s['n']} {s['cap']:.0f} km/h: {s['dist']:.0f} m in {s['time']:.0f} s | {s['reason']} | "
+                f"Crashs {s['crashes']} | Spur {s['lat_mean']:.2f} m, {s['lane_frac']:.0%} drin -> "
+                f"{'BESTANDEN' if ok else 'nicht bestanden'}")
+            if res == "watch":
+                link.send(b"M|zuschauen")
+                log(f"PRUEFUNG nicht bestanden -> weiter Mitlernen, {exam.status(time.time())}")
+            elif res == "drive":
+                coach = Coach(state={"cap": ep.cfg["cap"], "beta": 0.3})
+                stp.write_text(json.dumps(coach.to_dict()))
+                log("PRUEFUNG BESTANDEN (2/2) -> ab jetzt faehrt das Kamera-Netz selbst und lernt weiter")
+            save_exam()
+        else:
+            kind = {"watch": "MITLERNEN", "drive": "PRUEFUNG" if s["eval"] else "Uebung"}[ph]
+            log(f"{kind} #{s['n']} {s['cap']:.0f} km/h Lehrer {s['beta']:.0%}: {s['dist']:.0f} m in {s['time']:.0f} s | "
+                f"{s['reason']} | Crashs {s['crashes']} | Spur {s['lat_mean']:.2f} m, {s['lane_frac']:.0%} drin"
+                + (f" | Kamera-Netz Lenk-Abw. {s['agree_st']:.3f}" if s["student_frac"] > 0 else ""))
         if msg:
             log(msg)
         write_status(s)
         ep = None
 
     def write_status(last=None):
+        nonlocal train_samples
         tr = {}
         try:
             tr = json.loads((VD / "train_status.json").read_text())
+            train_samples = int(tr.get("samples") or 0)
         except Exception:
             pass
         n_live = len(live)
-        st = {"coach": coach.to_dict(), "status": coach.status(), "last": last, "model_step": m_step, "watch": args.watch,
+        st = {"coach": coach.to_dict(), "status": coach.status(), "last": last, "model_step": m_step,
+              "phase": exam.phase, "watch": exam.phase == "watch", "exam": exam.status(time.time()),
+              "exam_state": exam.to_dict(),
               "live": {"n": n_live, "same": (sum(1 for x in live if x < 0.1) / n_live) if n_live else 0,
                        "st": (sum(live) / n_live) if n_live else 0},
               "train": {"step": tr.get("step"), "samples": tr.get("samples"), "check": tr.get("check")}, "time": time.time()}
@@ -238,8 +280,8 @@ def main():
                 pass
 
     try_load()
+    write_status(None)
     while not STOP:
-        t0 = time.perf_counter()
         while link.ends:
             e = link.ends.popleft()
             ended_n = int(e["n"])
@@ -253,23 +295,39 @@ def main():
         if n == ended_n:                                       # Nachzuegler-Paket einer schon beendeten Fahrt
             time.sleep(0.002)
             continue
+        now = time.time()
         if ep is not None and n != ep.n:                       # Versuch gewechselt ohne Ende-Paket
             finish({"reason": "?", "dist": ep.last["prog"] if ep.last else 0, "time": ep.last["clock"] if ep.last else 0,
                     "crashes": ep.last["crash"] if ep.last else 0})
+        # Pruefung faellig? (laufende Mitlern-Fahrt wird dafuer beendet)
+        if ep is not None and exam.tick(now, model_ready()) == "exam":
+            save_exam()
+            log(f"PRUEFUNG startet: das Kamera-Netz faehrt jetzt {2} Fahrten allein (Schritt {m_step}, {train_samples} Bilder gelernt)")
+            link.send(b"M|fahren")
+            link.send(proto.encode_reset("Pruefung Start"))
+            time.sleep(0.05)
+            continue
         if ep is None:
             try_load()
-            if args.watch:
+            ph = exam.phase
+            if ph == "watch":
                 c = {"cap": tele["cap"], "beta": 1.0, "eval": False}
+                link.send(b"M|zuschauen")
+            elif ph == "exam":
+                c = {"cap": tele["cap"] if tele["cap"] > 0 else 30, "beta": 0.0, "eval": True}
+                link.send(b"M|fahren")
             else:
                 c = coach.next_episode()
                 if model is None:
                     c = {"cap": c["cap"], "beta": 1.0, "eval": False}
-            ep = Episode(n, c, time.strftime("%Y%m%d_%H%M%S"), has_model=model is not None)
-            write_status(json.loads((VD / "status.json").read_text()).get("last") if (VD / "status.json").exists() else None)
+                link.send(b"M|fahren")
+            c["phase"] = ph
+            ep = Episode(n, c, time.strftime("%Y%m%d_%H%M%S"), has_model=model is not None, record=(ph != "exam"))
             ring.clear()
             last_clock = None
-            if not args.watch:
+            if ph != "watch":
                 link.send(proto.encode_config(c["cap"], c["eval"]))
+            write_status(json.loads((VD / "status.json").read_text()).get("last") if (VD / "status.json").exists() else None)
         ep.last = tele
         clock = float(tele["clock"])
         # fester Takt nach SPIELZEIT: Soll-Zeitpunkte alle 1/hz Spielsekunden (auch bei Zeitraffer gleich viele Bilder
@@ -286,9 +344,9 @@ def main():
         if img is None:
             continue
         ring.append(img)
+        ph = ep.cfg["phase"]
         scal = net.scalars(tele)
-        lab = net.label_exec(tele) if args.watch else net.label(tele)
-        now = time.time()
+        lab = net.label_exec(tele) if ph == "watch" else net.label(tele)
         if now >= ep.seg_end:
             ep.teacher_now = model is None or rng.random() < ep.cfg["beta"]
             ep.seg_end = now + SEG
@@ -297,40 +355,58 @@ def main():
             with torch.no_grad():
                 x = net.to_input(torch.from_numpy(np.stack(ring)[None]).to(DEV))
                 a = net.act(model(x, torch.from_numpy(scal)[None].to(DEV))[0])
-        if args.watch:
+            if tap is not None and now - t_n > 0.2:              # Gehirn-Anzeige im Spiel (5x pro Sekunde)
+                t_n = now
+                pk = tap.acts_packet(a, img)
+                if pk:
+                    link.send(pk)
+            if tap is not None and now - t_w > 10:
+                t_w = now
+                link.send(tap.weights_packet())
+        if ph == "watch":
             teacher = True                                    # APEX (Sensoren) faehrt, Kamera-Netz schaut zu
             if a is not None and tele["v"] > 1.0:
                 live.append(abs(a["st"] - float(lab[0])))
                 ep.stud_frames += 1
                 ep.agree_st += abs(a["st"] - float(lab[0]))
-            if now - t_live > 5:
-                t_live = now
-                write_status(None)
-        elif a is None or ep.teacher_now:
+        elif ph == "drive" and (a is None or ep.teacher_now):
             teacher = True
             link.send(proto.encode_action(seq, lab[0], lab[1], lab[2], lab[3], int(np.argmax(lab[4:7])) - 1, lab[7], True))
-        else:
+        elif a is not None:                                   # Pruefung (immer) oder Schueler-Abschnitt
             teacher = False
             link.send(proto.encode_action(seq, a["st"], a["th"], a["br"], a["cl"], a["sh"], a["rv"], False))
             ep.stud_frames += 1
             ep.agree_st += abs(a["st"] - float(lab[0]))
+        else:
+            teacher = True
         seq += 1
         if tele["v"] > 0.3 or ep.frames > 0:
-            ep.writer.add(img, scal, lab, tele["feat"].astype(np.float32), teacher=int(teacher))
+            if ep.writer:
+                ep.writer.add(img, scal, lab, tele["feat"].astype(np.float32), teacher=int(teacher))
             ep.frames += 1
             ep.lat_sum += abs(tele["lat"])
             ep.in_lane += abs(tele["lat"]) < IN_LANE
-        if ep.cfg["eval"] and not ep.passed_sent and tele["prog"] >= coach.eval_dist():
-            ep.passed_sent = True
-            link.send(proto.encode_reset("Pruefung bestanden"))
+        if not ep.passed_sent:
+            why = None
+            if ph == "exam":
+                why = exam.abort(tele)
+            elif ep.cfg["eval"] and tele["prog"] >= coach.eval_dist():
+                why = "Pruefung bestanden"
+            if why:
+                ep.passed_sent = True
+                link.send(proto.encode_reset(why))
+        if now - t_live > 5:
+            t_live = now
+            write_status(None)
         n_loop += 1
         if now - t_stat > 60:
             log(f"Takt {n_loop / (now - t_stat):.1f} Bilder/s (echt), Aufnahme {1000 * t_grab / max(1, n_loop):.1f} ms, "
-                f"Pakete {link.n_rx}, abgedeckte UI-Fenster {len(link.rects)}")
+                f"Pakete {link.n_rx}, abgedeckte UI-Fenster {len(link.rects)} | {exam.status(now)}")
             t_stat, n_loop, t_grab = now, 0, 0.0
     if ep is not None:
         finish({"reason": "Fahrer beendet", "dist": ep.last["prog"] if ep.last else 0,
                 "time": ep.last["clock"] if ep.last else 0, "crashes": ep.last["crash"] if ep.last else 0})
+    save_exam()
     grab.close()
     log("VISION-FAHRER beendet")
 

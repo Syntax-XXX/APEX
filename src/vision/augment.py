@@ -94,16 +94,12 @@ def augment(
     # 4. Integer translation
     # ------------------------------
     if max_shift > 0:
-        shifts = torch.randint(-max_shift, max_shift + 1, (B, 2), generator=gen)
-        shifts = shifts.to(y.device)
-        padded = F.pad(y, pad=(max_shift, max_shift, max_shift, max_shift), mode="replicate")
-        cropped = torch.empty_like(y)
-        for i in range(B):
-            dx, dy = shifts[i]
-            start_y = max_shift + dy
-            start_x = max_shift + dx
-            cropped[i] = padded[i, :, start_y : start_y + H, start_x : start_x + W]
-        y = cropped
+        # alle Bilder auf einmal verschieben (vorher Schleife je Bild): Index-Gitter + Randpixel wiederholen
+        shifts = torch.randint(-max_shift, max_shift + 1, (B, 2), generator=gen).to(y.device)
+        rows = (torch.arange(H, device=y.device).view(1, H) + shifts[:, 1:2]).clamp(0, H - 1)   # (B, H)
+        cols = (torch.arange(W, device=y.device).view(1, W) + shifts[:, 0:1]).clamp(0, W - 1)   # (B, W)
+        y = torch.gather(y, 2, rows.view(B, 1, H, 1).expand(B, C, H, W))
+        y = torch.gather(y, 3, cols.view(B, 1, 1, W).expand(B, C, H, W))
 
     # ------------------------------
     # 5. Optional 3×3 box blur
@@ -118,10 +114,11 @@ def augment(
     # 6. Gaussian noise
     # ------------------------------
     if noise != 0.0:
-        # Generate noise on CPU with the generator, then move to device.
-        noise_tensor = torch.randn(B, C, H, W, dtype=y.dtype, generator=gen) * float(noise)
-        noise_tensor = noise_tensor.to(y.device)
-        y = y + noise_tensor
+        # Rauschen direkt auf dem Geraet erzeugen (CPU-randn von 19 Mio. Werten kostete ~450 ms je Schritt);
+        # Startwert kommt aus `gen` -> gleich geseedet = gleiches Ergebnis
+        seed = int(torch.randint(0, 2**62, (1,), generator=gen))
+        gd = torch.Generator(device=y.device).manual_seed(seed)
+        y = y + torch.randn(B, C, H, W, dtype=y.dtype, device=y.device, generator=gd) * float(noise)
 
     # ------------------------------
     # 7. Clamp and cast to float32

@@ -20,6 +20,7 @@ local O = {}                -- Werte fuer Overlay
 local P = { minDist = 400, shiftCooldown = 0.6, steerRate = 8, thrScale = 1.0, launchSpeed = 4.2,
             maxRpm = 8000, ruleShiftUp = 0.80, crashDamage = 1000, restartOnCrash = true,
             slowKmh = 10, slowTime = 20, standTime = 25, maxTime = 480,
+            dayTime = 0.1,       -- Tageszeit fest auf Tag (core_environment: 0 = Mittag, 0.5 = Mitternacht); nil = nicht anfassen
             recover = true, wreckDamage = 60000, offTime = 10, wrongTime = 15, wrongLaneTime = 6, flipTime = 4, noProgTime = 45, revMax = 8, maxGearWear = 0.30, varyStart = true, laneKeep = false, maxKmh = 999,
             learn = true, noiseSt = 0.04, noiseTh = 0.18, evalEvery = 3,
             assist = 0.5, steerSmooth = 0.3, ppGain = 1.3, yawDamp = 0.08, aLat = 8.0, aBrake = 7.0 }
@@ -40,7 +41,16 @@ local function visOpen()
   if not ok or not socket then log("E", "apex", "Vision: kein socket") return false end
   local s = socket.udp()
   s:settimeout(0)
+  pcall(function() s:setoption("reuseaddr", true) end)
   local okb, err = s:setsockname("127.0.0.1", VIS.port)
+  if not okb then                                   -- alter Socket einer entladenen Instanz? -> einsammeln, nochmal
+    s:close()
+    collectgarbage("collect"); collectgarbage("collect")
+    s = socket.udp()
+    s:settimeout(0)
+    pcall(function() s:setoption("reuseaddr", true) end)
+    okb, err = s:setsockname("127.0.0.1", VIS.port)
+  end
   if not okb then log("E", "apex", "Vision: Port " .. tostring(err)) s:close() return false end
   VIS.sock, VIS.socket = s, socket
   return true
@@ -65,6 +75,16 @@ local function visPoll()
       if cap then VIS.cap = tonumber(cap); VIS.eval = ev == "1"; P.maxKmh = VIS.cap end
     elseif t == "R" then
       VIS.resetWhy = msg:sub(3)
+    elseif t == "M" then                                   -- Python schaltet um: Kamera-Netz faehrt / schaut zu
+      local m = msg:sub(3)
+      if m == "fahren" and not VIS.on then M.vision(true)
+      elseif m == "zuschauen" and VIS.on then M.vision("zuschauen") end
+    elseif t == "N" then                                   -- Aktivitaet des Kamera-Netzes (Gehirn-Anzeige)
+      local ok, d = pcall(jsonDecode, msg:sub(3))
+      if ok and d then VIS.vbA, VIS.vbT = d, visNow() end
+    elseif t == "W" then                                   -- Gewichte zwischen den gezeigten Neuronen
+      local ok, d = pcall(jsonDecode, msg:sub(3))
+      if ok and d then VIS.vbW = d end
     end
   end
 end
@@ -487,10 +507,12 @@ local function visOverlay()
       im.TextColored(Gr, string.format("%d Lernschritte  |  %d Bilder gesehen  |  Lenk-Abweichung (Test) %.3f",
         tr.step or 0, tr.samples or 0, ck.st or 0))
       im.TextColored(Gr, string.format("Navi: %s  |  Spur %.2f m neben der Mitte", CMDN[VIS.cmd or 0] or "-", math.abs(O.lat or 0)))
+      if VSF and VSF.exam then im.TextColored(Y, VSF.exam) end
       im.End()
       return
     end
     im.TextColored(C, string.format("APEX VISION  |  faehrt nur mit Kamera  |  %s Uhr", os.date("%H:%M")))
+    if VSF and VSF.exam then im.TextColored(Y, VSF.exam) end
     im.Text(string.format("Stufe %d km/h   Pruefungen %d/3   Fahrlehrer-Anteil %d %%", math.floor(P.maxKmh or 0),
       co.pass_streak or 0, math.floor((co.beta or 1) * 100 + 0.5)))
     if VIS.stale then im.TextColored(Rd, "keine Verbindung zum Kamera-Fahrer (Python) - Auto bremst")
@@ -991,6 +1013,102 @@ local function drawBrain()
   end
   im.End()
 end
+-- Gehirn des Kamera-Netzes (Daten kommen von Python: N = Aktivitaet, W = Gewichte), frei verschiebbar
+local VB_IMG, VB_IMG_FOR = nil, nil
+local function drawVisionBrain()
+  if not showBrain or mode == "aus" or not (VIS.on or VIS.watch) then return end
+  local Wd, Ad = VIS.vbW, VIS.vbA
+  if not Wd or not Ad or not Wd.n or not Ad.a or visNow() - (VIS.vbT or 0) > 3 then return end
+  local W, H = 760, 380
+  im.SetNextWindowBgAlpha(0.82)
+  im.SetNextWindowPos(im.ImVec2(800, 560), im.Cond_FirstUseEver)
+  if im.Begin("APEX Vision Gehirn", nil, im.WindowFlags_AlwaysAutoResize + im.WindowFlags_NoFocusOnAppearing) then
+    visRect("vbrain")
+    local o = im.GetCursorScreenPos()
+    local dl = im.GetWindowDrawList()
+    im.Dummy(im.ImVec2(W, H))
+    local white, grey = bcol(1, 1, 1, 0.9), bcol(0.75, 0.75, 0.75, 1)
+    -- was das Netz gerade sieht (verkleinertes Kamerabild)
+    local iw, ih, cs = Ad.iw or 32, Ad.ih or 16, 5
+    if VB_IMG_FOR ~= Ad then
+      VB_IMG, VB_IMG_FOR = {}, Ad
+      local hex = Ad.img or ""
+      for k = 0, iw * ih - 1 do
+        local p = k * 6 + 1
+        VB_IMG[k] = bcol((tonumber(hex:sub(p, p + 1), 16) or 0) / 255, (tonumber(hex:sub(p + 2, p + 3), 16) or 0) / 255,
+                         (tonumber(hex:sub(p + 4, p + 5), 16) or 0) / 255, 1)
+      end
+    end
+    local ix, iy = o.x + 4, o.y + 40
+    for yy = 0, ih - 1 do
+      for xx = 0, iw - 1 do
+        im.ImDrawList_AddRectFilled(dl, im.ImVec2(ix + xx * cs, iy + yy * cs), im.ImVec2(ix + (xx + 1) * cs, iy + (yy + 1) * cs), VB_IMG[yy * iw + xx] or white)
+      end
+    end
+    im.ImDrawList_AddText1(dl, im.ImVec2(ix, iy - 18), grey, "Kamerabild")
+    -- Spalten: 4 Schichten (Auswahl) + 8 Ausgaenge
+    local cols = {}
+    for c = 1, 4 do cols[c] = Wd.n[c] or 0 end
+    cols[5] = 8
+    local x0, x1 = o.x + 230, o.x + W - 120
+    local pos = {}
+    for c = 1, 5 do
+      pos[c] = {}
+      local x = x0 + (x1 - x0) * (c - 1) / 4
+      for k = 1, cols[c] do pos[c][k] = { x = x, y = o.y + 40 + (H - 54) * (k - 0.5) / cols[c] } end
+    end
+    local function act(c, k)
+      if c <= 4 then return (Ad.a[c] and Ad.a[c][k]) or 0 end
+      local v = (Ad.o and Ad.o[k]) or 0
+      return k == 1 and math.abs(v) or v
+    end
+    local q = Wd.q or 9
+    for c = 1, 4 do
+      local Wm = Wd.w and Wd.w[c]
+      if Wm then
+        for k1 = 1, cols[c] do
+          local src = act(c, k1)
+          if src > 0.05 then
+            local row = Wm[k1] or {}
+            for k2 = 1, cols[c + 1] do
+              local flow = src * (row[k2] or 0) / q
+              local a = math.min(1, math.abs(flow) * 1.3)
+              if a > 0.1 then
+                local cc = flow > 0 and bcol(0.2, 0.9, 1.0, a * 0.8) or bcol(1.0, 0.35, 0.2, a * 0.8)
+                im.ImDrawList_AddLine(dl, im.ImVec2(pos[c][k1].x, pos[c][k1].y), im.ImVec2(pos[c + 1][k2].x, pos[c + 1][k2].y), cc, 0.6 + a * 1.6)
+              end
+            end
+          end
+        end
+      end
+    end
+    for c = 1, 5 do
+      for k = 1, cols[c] do
+        local g = math.min(1, math.abs(act(c, k)))
+        local p = im.ImVec2(pos[c][k].x, pos[c][k].y)
+        if g > 0.5 then im.ImDrawList_AddCircleFilled(dl, p, 6 + g * 4, bcol(0.3, 0.9, 1.0, (g - 0.5) * 0.5), 16) end
+        im.ImDrawList_AddCircleFilled(dl, p, 3 + g * 3, bcol(0.15 + 0.85 * g, 0.6 + 0.4 * g, 1.0, 0.35 + 0.65 * g), 12)
+      end
+    end
+    local names = Wd.names or {}
+    for c = 1, 4 do                                      -- Name + "aktiv/gesamt" in zwei Zeilen (ueberlappt sonst)
+      im.ImDrawList_AddText1(dl, im.ImVec2(pos[c][1].x - 30, o.y + 2), grey, names[c] or "")
+      im.ImDrawList_AddText1(dl, im.ImVec2(pos[c][1].x - 30, o.y + 17), grey,
+        string.format("%d/%d", (Ad.on and Ad.on[c]) or 0, (Wd.sizes and Wd.sizes[c]) or 0))
+    end
+    local outs = Wd.out or {}
+    for k = 1, 8 do
+      local v = (Ad.o and Ad.o[k]) or 0
+      local txt = (k == 1) and string.format("%s %+.2f", outs[k] or "", v) or string.format("%s %.2f", outs[k] or "", v)
+      im.ImDrawList_AddText1(dl, im.ImVec2(pos[5][k].x + 10, pos[5][k].y - 7), white, txt)
+    end
+    im.ImDrawList_AddText1(dl, im.ImVec2(o.x + 4, o.y + 2), bcol(0.45, 0.85, 1, 1),
+      VIS.on and "Kamera-Netz FAEHRT" or "Kamera-Netz lernt mit")
+    im.ImDrawList_AddText1(dl, im.ImVec2(o.x + 4, iy + ih * cs + 8), grey, "aktiv = feuert gerade")
+  end
+  im.End()
+end
+
 function M.brain(on) showBrain = on ~= false return "Gehirn " .. tostring(showBrain) end
 
 -- ---------- Hauptschleife ----------
@@ -1107,6 +1225,8 @@ local function onUpdate(dtReal, dtSim)
   if not veh then return end
   veh:queueLuaCommand(VEH_QUERY)
   drawOverlay()
+  local okV, errV = pcall(drawVisionBrain)
+  if not okV and not O.vbErr then O.vbErr = true; log("E", "apex", "Vision-Gehirn: " .. tostring(errV)) end
   local okB, errB = pcall(drawBrain)
   if not okB and not O.brainErr then O.brainErr = true; log("E", "apex", "Gehirn: " .. tostring(errB)) end
   local dt = dtSim or 0
@@ -1183,7 +1303,7 @@ local function onUpdate(dtReal, dtSim)
     idx, lat = closest(pos)
   end
   local f, latE = features(pos, fx, fy, vel, yaw)
-  local o = VIS.on and VIS_NULL or forward(f)
+  local o = forward(f)                              -- immer: das Sensor-Gehirn zeigt auch dann Aktivitaet, wenn Vision faehrt
   local st = math.tanh(o[1])
   local th = 1 / (1 + math.exp(-o[2])) * P.thrScale
   local br = 1 / (1 + math.exp(-o[3]))
@@ -1192,9 +1312,10 @@ local function onUpdate(dtReal, dtSim)
   O.v, O.lat, O.sh, O.launch, O.cl = v * 3.6, latE, sh, false, cl
   -- v4: 8. Ausgang = will rueckwaerts (alte 7er-Netze: nie)
   local rv = (o[8] ~= nil) and 1 / (1 + math.exp(-o[8])) or 0
-  if VIS.on then
-    st, th, br, cl, sh, rv = visAction()
-    if VIS.resetWhy and mode == "fahrt" then          -- Python: Pruefung bestanden o. ae. -> neuer Versuch
+  if VIS.watch and not VIS.on then visPoll() end
+  if VIS.on then st, th, br, cl, sh, rv = visAction() end
+  if VIS.on or VIS.watch then
+    if VIS.resetWhy and mode == "fahrt" then          -- Python: Pruefung Start/bestanden o. ae. -> neuer Versuch
       local why = VIS.resetWhy
       VIS.resetWhy = nil
       slowT, offT, O.wrongT, O.flipT, O.wrongLaneT, O.standT = 0, 0, 0, 0, 0, 0
@@ -1519,6 +1640,7 @@ end
 local function begin(newMode, opts)
   opts = opts or {}
   for k, v in pairs(opts) do P[k] = v end
+  if P.dayTime and core_environment then pcall(core_environment.setTimeOfDay, { time = P.dayTime, play = false }) end
   veh = be:getPlayerVehicle(0)
   if not veh then return "kein Fahrzeug" end
   if not loadNet(opts.model or modelName ~= "-" and modelName or "apex_v1") then return "Modell nicht gefunden" end
@@ -1679,4 +1801,6 @@ function M.rate() return string.format("%.3f %.3f", M.simTotal or 0, M.realTotal
 function M._test(name, x) loadNet(name or "apex_v1") return jsonEncode(forward(x)) end
 
 M.onUpdate = onUpdate
+-- beim Entladen (Neuladen von apex.lua) den UDP-Port freigeben, sonst ist 47801 fuer die neue Instanz belegt
+M.onExtensionUnloaded = function() visClose() end
 return M

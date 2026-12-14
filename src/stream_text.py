@@ -69,14 +69,14 @@ while True:
         cam = ""
         try:
             vs = json.loads(VSTATUS.read_text())
-            if vs.get("watch") and time.time() - vs.get("time", 0) < 120:
+            if time.time() - vs.get("time", 0) < 120 and vs.get("phase"):
                 try:
                     vt = json.loads(VTRAIN.read_text())
                 except Exception:
                     vt = {}
                 lv = vs.get("live", {})
                 same = f"lenkt schon zu {round(100 * lv.get('same', 0))} % wie APEX" if lv.get("n") else "sammelt erste Bilder"
-                cam = f"\n🎥 Kamera-Netz lernt mit  ·  {mio(vt.get('samples', 0))} Bilder  ·  {same}"
+                cam = f"\n🎥 Kamera-Netz lernt mit  ·  {mio(vt.get('samples', 0))} Bilder  ·  {same}  ·  {vs.get('exam', '')}"
         except Exception:
             pass
         txt = (f"🤖 APEX lernt Autofahren  ·  {lvl}  ·  Versuch #{d.get('attempt')}  ·  Generation {ts.get('gen', '-')}\n"

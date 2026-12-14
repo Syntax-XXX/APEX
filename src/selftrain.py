@@ -443,7 +443,7 @@ def gen_cycle():
     for e in new:
         tag = "Champion" if e["model"] == st["champion"] else ("Herausforderer" if e["model"] == g["candidate"] else "alt")
         log(f"Versuch fertig: {e['model']} ({tag}) | {e['prog']:.0f} m in {e['time']:.0f} s | {e['reason']} | Punkte {ep_score(e):.0f}")
-        if e["model"] != want:
+        if e["model"] != want or e["reason"].startswith("Pruefung"):   # vom Kamera-Pruefungs-Loop abgebrochen: nicht werten
             continue
         q = stage_track(st, e)
         log(f"  Spur {q['lat']:.2f} m neben der Mitte, {q['lane']:.0%} in der Spur, Crashs {q['crashes']} | "
