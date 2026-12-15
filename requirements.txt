@@ -1,0 +1,11 @@
+# Python-Abhängigkeiten von APEX (getestet mit Python 3.13)
+# PyTorch mit CUDA 12.4 vorher installieren:
+#   pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+numpy>=2.0
+pandas>=2.0
+matplotlib>=3.8
+opencv-python-headless>=4.9
+mss>=9.0
+xcffib>=1.5
+lupa>=2.0
+pytest>=8.0
