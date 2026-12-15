@@ -100,3 +100,9 @@ def test_prune_keeps_newest_even_if_too_big(tmp_path):
     make_ep(tmp_path, "ep1", 10, 0)
     store.prune(tmp_path, max_bytes=1)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["ep1"]
+
+def test_empty_episode_is_discarded_not_crash(tmp_path):
+    from vision import store
+    w = store.EpisodeWriter(tmp_path, "leer", H=8, W=16)
+    w.close({"reason": "Abschnitt"})                  # Ende-Paket direkt nach einem Abschnitt: 0 Bilder
+    assert not (tmp_path / "leer").exists()

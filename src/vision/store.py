@@ -79,6 +79,9 @@ class EpisodeWriter:
         """Flush and close the file, write meta.npz and summary.json."""
         self.frames_file.flush()
         self.frames_file.close()
+        if self.T == 0:                      # Fahrt ohne ein einziges Bild (Ende direkt nach Abschnitt): nichts speichern
+            shutil.rmtree(self.dir, ignore_errors=True)
+            return
 
         # write meta.npz – NOT compressed
         np.savez(
