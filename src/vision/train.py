@@ -36,6 +36,9 @@ MAX_BYTES = 25_000_000_000   # Bildspeicher max. 25 GB (~3 h Fahrt bei 320x160),
 SHIFT = max(4, round(4 * net.W / 128))                  # Verschiebung beim Verfremden mit der Bildgroesse skalieren
 WARM = VD / "models_128x64" / "student_latest.pt"       # altes kleines Netz: Faltungs-Filter als Startwert
 STUDENT_W = 2.0
+# Lernschritte/s begrenzen: die P100 teilt sich mit dem TD3-Trainer; ungebremst bekam der nur noch 2 Schritte/s.
+# 6 x 128 Bilder/s = jedes neue Kamerabild wird im Schnitt trotzdem ~50x gelernt
+MAX_RATE = float(os.environ.get("APEX_VISION_MAX_RATE", 6))
 STOP = False
 
 
@@ -127,7 +130,15 @@ def main():
     t_save = t_snap = t_ref = t_rep = time.time()
     t_prune = 0.0
     acc, n_acc, t_rate, s_rate = {}, 0, time.time(), step
+    t_pace = time.time()
     while not STOP:
+        if MAX_RATE > 0:                             # Tempo-Bremse (GPU fuer den Dauer-Trainer frei lassen)
+            t_pace += 1.0 / MAX_RATE
+            wait = t_pace - time.time()
+            if wait > 0:
+                time.sleep(wait)
+            else:
+                t_pace = time.time()
         now = time.time()
         if now - t_ref > 20:
             t_ref = now
