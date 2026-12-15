@@ -1213,7 +1213,12 @@ local function camUpdate()
     local cp = im.GetCursorScreenPos()
     local tex = imUtils.texObj("#" .. CAM.name)
     local sw, sh = P.camShowW or w, P.camShowH or h      -- exakt halbe Groesse = 2x2-Mittelung (glatte Linien)
-    if tex and tex.tex then im.Image(tex.tex:getID(), im.ImVec2(sw, sh)) end
+    if tex and tex.tex then
+      im.Image(tex.tex:getID(), im.ImVec2(sw, sh))
+      -- dasselbe Bild zusaetzlich in der Vordergrund-Ebene: kein anderes Fenster kann das Lernbild verdecken
+      im.ImDrawList_AddImage(im.GetForegroundDrawList1(), tex.tex:getID(), im.ImVec2(cp.x, cp.y), im.ImVec2(cp.x + sw, cp.y + sh),
+        im.ImVec2(0, 0), im.ImVec2(1, 1), 0xFFFFFFFF)
+    end
     CAM.rect = { cp.x, cp.y, sw, sh, os.clock() }
   end
   im.End()

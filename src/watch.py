@@ -26,7 +26,9 @@ MAX_GAME_RESTARTS = 6           # pro Waechter-Lauf (Schutz vor Endlosschleife)
 def call(tool, args="{}", timeout=25):
     try:
         r = subprocess.run(B + [tool, args, "200000"], capture_output=True, text=True, timeout=timeout)
-        return r.stdout.strip()
+        out = r.stdout.strip()
+        # Spiel nicht erreichbar (Verbindung abgelehnt) -> None, nicht "" (sonst hielt der Waechter es fuer "geht")
+        return out if r.returncode == 0 and out else None
     except subprocess.TimeoutExpired:
         return None
 

@@ -196,15 +196,34 @@ def main():
         exam.phase = "watch"
     if args.drive:
         exam.phase = "drive"
-    if args.fake_screen:
-        wid, grab = 0, FakeGrabber()
-    else:
+    wid, grab = 0, None
+
+    def open_grab():
+        """Spielfenster (neu) suchen und Aufnahme daran haengen - nach einem Spiel-Neustart hat es eine neue ID."""
+        nonlocal wid, grab
         from vision import xcap
-        wid = find_window_id(cfg["window"])
-        if not wid:
-            log("FEHLER: Spielfenster nicht gefunden")
+        w = find_window_id(cfg["window"])
+        if not w:
+            return False
+        if grab is not None:
+            try:
+                grab.close()
+            except Exception:
+                pass
+        wid, grab = w, xcap.WindowCapture(w, crop=tuple(cfg["crop"]), mid=tuple(cfg["mid"]), out=(net.W, net.H))
+        return True
+
+    if args.fake_screen:
+        grab = FakeGrabber()
+    else:
+        waited = False
+        while not STOP and not open_grab():
+            if not waited:
+                log("VISION: warte auf das Spielfenster ...")
+                waited = True
+            time.sleep(5)
+        if STOP:
             return
-        grab = xcap.WindowCapture(wid, crop=tuple(cfg["crop"]), mid=tuple(cfg["mid"]), out=(net.W, net.H))
     log(f"VISION: Fenster {wid} (GPU-Aufnahme), Ausschnitt {cfg['crop']}, {cfg['hz']} Bilder pro Spielsekunde, "
         f"Geraet {DEV} | Phase {exam.phase} | {exam.status(time.time())}")
     link = Link()
@@ -218,6 +237,7 @@ def main():
     last_clock = None
     ended_n = None
     t_stat, n_loop, t_grab = time.time(), 0, 0.0
+    t_win = time.time()
     live = collections.deque(maxlen=900)       # |Kamera-Netz-Lenkung - APEX-Lenkung| der letzten ~60 s
     t_live = t_w = t_n = 0.0
     train_samples = 0
@@ -398,13 +418,29 @@ def main():
             time.sleep(0.002)
             continue
         last_clock = max(last_clock + dt_sim, clock - dt_sim)
+        if not args.fake_screen and now - t_win > 10:           # Spiel neu gestartet? -> neues Fenster
+            t_win = now
+            w = find_window_id(cfg["window"])
+            if not w:
+                time.sleep(1)
+                continue
+            if w != wid and open_grab():
+                log(f"VISION: neues Spielfenster {wid} verbunden")
         if not args.fake_screen:
             if link.cam is None or now - link.cam_t > 2.0:      # ohne APEX-Kamera-Fenster kein Lernbild (sonst UI im Bild)
                 time.sleep(0.05)
                 continue
             grab.set_rect(link.cam)
         tg = time.perf_counter()
-        img = grab.grab(masks=[r for r in link.rects if overlaps(r, link.cam)] if link.cam else link.rects)
+        try:
+            # APEX-Kamera liegt in der Vordergrund-Ebene (nichts kann sie verdecken) -> dort nichts abdecken
+            img = grab.grab(masks=[] if link.cam else link.rects)
+        except Exception as ex:                                 # Fenster weg (Spiel-Absturz) -> neu suchen statt Absturz
+            log(f"WARNUNG: Aufnahme-Fehler {type(ex).__name__} -> suche das Spielfenster neu")
+            time.sleep(2)
+            if open_grab():
+                log(f"VISION: Spielfenster {wid} verbunden")
+            continue
         t_grab += time.perf_counter() - tg
         if img is None:
             continue

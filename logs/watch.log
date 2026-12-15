@@ -4221,3 +4221,346 @@
 03:48:47 Versuch #35 | 26 km/h G1 | Strecke 3511 m | Bester #34 4707 m | Modell apex_v434 | FPS 16
 03:49:18 Versuch #35 | 36 km/h G1 | Strecke 3720 m | Bester #34 4707 m | Modell apex_v434 | FPS 15
 03:49:49 Versuch #35 | 36 km/h G1 | Strecke 3983 m | Bester #34 4707 m | Modell apex_v434 | FPS 14
+03:50:20 Versuch #35 | 31 km/h G1 | Strecke 4220 m | Bester #34 4707 m | Modell apex_v434 | FPS 5
+03:50:20 PROBLEM: FPS nur 5
+03:50:52 Versuch #35 | 35 km/h G2 | Strecke 4414 m | Bester #34 4707 m | Modell apex_v434 | FPS 9
+03:51:23 Versuch #36 | 31 km/h G1 | Strecke 16 m | Bester #34 4707 m | Modell apex_v434 | FPS 5
+03:51:54 Versuch #36 | 26 km/h G1 | Strecke 206 m | Bester #34 4707 m | Modell apex_v434 | FPS 15
+03:51:54 OK wieder: fps
+03:52:25 Versuch #36 | 30 km/h G1 | Strecke 378 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+03:52:56 Versuch #36 | 29 km/h G1 | Strecke 585 m | Bester #34 4707 m | Modell apex_v434 | FPS 48
+03:53:27 Versuch #36 | 30 km/h G1 | Strecke 773 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+03:53:57 Versuch #36 | 27 km/h G1 | Strecke 969 m | Bester #34 4707 m | Modell apex_v434 | FPS 44
+03:54:28 Versuch #36 | 28 km/h G1 | Strecke 1158 m | Bester #34 4707 m | Modell apex_v434 | FPS 13
+03:54:59 Versuch #36 | 29 km/h G1 | Strecke 1320 m | Bester #34 4707 m | Modell apex_v434 | FPS 12
+03:55:30 Versuch #36 | 1 km/h G1 | Strecke 1456 m | Bester #34 4707 m | Modell apex_v434 | FPS 12
+03:56:01 Versuch #36 | 0 km/h G1 | Strecke 1460 m | Bester #34 4707 m | Modell apex_v434 | FPS 10
+03:56:01 PROBLEM: Versuch #36 kommt seit 30s nicht vorwaerts (1460 m)
+03:56:01 PROBLEM: FPS nur 10
+03:56:32 Versuch #36 | 10 km/h G1 | Strecke 1471 m | Bester #34 4707 m | Modell apex_v434 | FPS 18
+03:56:32 OK wieder: steht
+03:56:32 OK wieder: fps
+03:57:03 Versuch #37 | 30 km/h G1 | Strecke 64 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+03:57:34 Versuch #37 | 30 km/h G1 | Strecke 309 m | Bester #34 4707 m | Modell apex_v434 | FPS 25
+03:58:06 Versuch #37 | 30 km/h G1 | Strecke 554 m | Bester #34 4707 m | Modell apex_v434 | FPS 19
+03:58:37 Versuch #37 | 32 km/h G1 | Strecke 742 m | Bester #34 4707 m | Modell apex_v434 | FPS 6
+03:58:37 PROBLEM: FPS nur 6
+03:59:08 Versuch #37 | 30 km/h G1 | Strecke 959 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+03:59:08 OK wieder: fps
+03:59:39 Versuch #37 | 29 km/h G1 | Strecke 1163 m | Bester #34 4707 m | Modell apex_v434 | FPS 9
+03:59:39 PROBLEM: FPS nur 9
+04:00:09 Versuch #37 | 28 km/h G1 | Strecke 1333 m | Bester #34 4707 m | Modell apex_v434 | FPS 11
+04:00:40 Versuch #37 | 29 km/h G1 | Strecke 1490 m | Bester #34 4707 m | Modell apex_v434 | FPS 13
+04:00:40 OK wieder: fps
+04:01:11 Versuch #38 | 29 km/h G1 | Strecke 119 m | Bester #34 4707 m | Modell apex_v434 | FPS 18
+04:01:42 Versuch #38 | 30 km/h G1 | Strecke 278 m | Bester #34 4707 m | Modell apex_v434 | FPS 13
+04:02:13 Versuch #38 | 30 km/h G1 | Strecke 448 m | Bester #34 4707 m | Modell apex_v434 | FPS 12
+04:02:44 Versuch #38 | 29 km/h G1 | Strecke 639 m | Bester #34 4707 m | Modell apex_v434 | FPS 19
+04:03:15 Versuch #38 | 30 km/h G1 | Strecke 881 m | Bester #34 4707 m | Modell apex_v434 | FPS 21
+04:03:45 Versuch #38 | 30 km/h G1 | Strecke 1120 m | Bester #34 4707 m | Modell apex_v434 | FPS 20
+04:04:16 Versuch #38 | 30 km/h G1 | Strecke 1339 m | Bester #34 4707 m | Modell apex_v434 | FPS 22
+04:04:46 Versuch #38 | 30 km/h G1 | Strecke 1580 m | Bester #34 4707 m | Modell apex_v434 | FPS 26
+04:05:17 Versuch #38 | 29 km/h G1 | Strecke 1822 m | Bester #34 4707 m | Modell apex_v434 | FPS 23
+04:05:48 Versuch #38 | 0 km/h G1 | Strecke 1989 m | Bester #34 4707 m | Modell apex_v434 | FPS 27
+04:06:19 Versuch #39 | 30 km/h G1 | Strecke 171 m | Bester #34 4707 m | Modell apex_v434 | FPS 22
+04:06:50 Versuch #39 | 30 km/h G1 | Strecke 409 m | Bester #34 4707 m | Modell apex_v434 | FPS 20
+04:07:20 Versuch #39 | 25 km/h G1 | Strecke 647 m | Bester #34 4707 m | Modell apex_v434 | FPS 21
+04:07:51 Versuch #39 | 9 km/h G-1 | Strecke 804 m | Bester #34 4707 m | Modell apex_v434 | FPS 18
+04:08:22 Versuch #39 | 30 km/h G1 | Strecke 1005 m | Bester #34 4707 m | Modell apex_v434 | FPS 20
+04:08:52 Versuch #39 | 31 km/h G1 | Strecke 1231 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+04:09:23 Versuch #39 | 29 km/h G1 | Strecke 1434 m | Bester #34 4707 m | Modell apex_v434 | FPS 39
+04:09:54 Versuch #39 | 29 km/h G1 | Strecke 1644 m | Bester #34 4707 m | Modell apex_v434 | FPS 20
+04:10:25 Versuch #39 | 30 km/h G1 | Strecke 1884 m | Bester #34 4707 m | Modell apex_v434 | FPS 19
+04:10:56 Versuch #39 | 31 km/h G1 | Strecke 2077 m | Bester #34 4707 m | Modell apex_v434 | FPS 19
+04:11:27 Versuch #40 | 31 km/h G1 | Strecke 35 m | Bester #34 4707 m | Modell apex_v434 | FPS 24
+04:11:58 Versuch #40 | 42 km/h G1 | Strecke 337 m | Bester #34 4707 m | Modell apex_v434 | FPS 22
+04:12:29 Versuch #40 | 32 km/h G1 | Strecke 635 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+04:12:59 Versuch #40 | 35 km/h G1 | Strecke 918 m | Bester #34 4707 m | Modell apex_v434 | FPS 27
+04:13:30 Versuch #40 | 36 km/h G1 | Strecke 1198 m | Bester #34 4707 m | Modell apex_v434 | FPS 19
+04:14:01 Versuch #40 | 37 km/h G1 | Strecke 1459 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+04:14:32 Versuch #40 | 37 km/h G1 | Strecke 1699 m | Bester #34 4707 m | Modell apex_v434 | FPS 20
+04:15:03 Versuch #40 | 0 km/h G1 | Strecke 1876 m | Bester #34 4707 m | Modell apex_v434 | FPS 13
+04:15:33 Versuch #40 | 29 km/h G1 | Strecke 2045 m | Bester #34 4707 m | Modell apex_v434 | FPS 14
+04:16:04 Versuch #40 | 0 km/h G1 | Strecke 2074 m | Bester #34 4707 m | Modell apex_v434 | FPS 14
+04:16:35 Versuch #40 | 0 km/h G1 | Strecke 2076 m | Bester #34 4707 m | Modell apex_v434 | FPS 14
+04:16:35 PROBLEM: Versuch #40 kommt seit 30s nicht vorwaerts (2076 m)
+04:17:06 Versuch #41 | 44 km/h G1 | Strecke 175 m | Bester #34 4707 m | Modell apex_v434 | FPS 19
+04:17:06 OK wieder: steht
+04:17:37 Versuch #41 | 38 km/h G1 | Strecke 388 m | Bester #34 4707 m | Modell apex_v434 | FPS 24
+04:18:08 Versuch #41 | 41 km/h G1 | Strecke 664 m | Bester #34 4707 m | Modell apex_v434 | FPS 24
+04:18:39 Versuch #41 | 19 km/h G1 | Strecke 863 m | Bester #34 4707 m | Modell apex_v434 | FPS 19
+04:19:09 Versuch #41 | 36 km/h G1 | Strecke 1173 m | Bester #34 4707 m | Modell apex_v434 | FPS 20
+04:19:40 Versuch #41 | 34 km/h G1 | Strecke 1490 m | Bester #34 4707 m | Modell apex_v434 | FPS 41
+04:20:11 Versuch #41 | 38 km/h G2 | Strecke 1696 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+04:20:41 Versuch #41 | 39 km/h G2 | Strecke 1990 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+04:21:13 Versuch #41 | 37 km/h G2 | Strecke 2250 m | Bester #34 4707 m | Modell apex_v434 | FPS 26
+04:21:44 Versuch #41 | 38 km/h G1 | Strecke 2479 m | Bester #34 4707 m | Modell apex_v434 | FPS 24
+04:22:15 Versuch #41 | 10 km/h G1 | Strecke 2743 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+04:22:46 Versuch #41 | 32 km/h G1 | Strecke 2982 m | Bester #34 4707 m | Modell apex_v434 | FPS 36
+04:23:16 Versuch #41 | 25 km/h G1 | Strecke 3256 m | Bester #34 4707 m | Modell apex_v434 | FPS 42
+04:23:47 Versuch #41 | 41 km/h G1 | Strecke 3526 m | Bester #34 4707 m | Modell apex_v434 | FPS 16
+04:24:18 Versuch #41 | 34 km/h G1 | Strecke 3814 m | Bester #34 4707 m | Modell apex_v434 | FPS 18
+04:24:49 Versuch #41 | 39 km/h G1 | Strecke 4070 m | Bester #34 4707 m | Modell apex_v434 | FPS 18
+04:25:20 Versuch #41 | 38 km/h G1 | Strecke 4245 m | Bester #34 4707 m | Modell apex_v434 | FPS 15
+04:25:50 Versuch #42 | 39 km/h G1 | Strecke 79 m | Bester #34 4707 m | Modell apex_v434 | FPS 28
+04:26:21 Versuch #42 | 35 km/h G1 | Strecke 378 m | Bester #34 4707 m | Modell apex_v434 | FPS 22
+04:26:52 Versuch #42 | 38 km/h G1 | Strecke 680 m | Bester #34 4707 m | Modell apex_v434 | FPS 22
+04:27:23 Versuch #42 | 33 km/h G1 | Strecke 941 m | Bester #34 4707 m | Modell apex_v434 | FPS 20
+04:27:54 Versuch #42 | 7 km/h G1 | Strecke 1141 m | Bester #34 4707 m | Modell apex_v434 | FPS 24
+04:28:24 Versuch #42 | 30 km/h G1 | Strecke 1413 m | Bester #34 4707 m | Modell apex_v434 | FPS 15
+04:28:55 Versuch #42 | 35 km/h G2 | Strecke 1592 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+04:29:26 Versuch #42 | 32 km/h G2 | Strecke 1846 m | Bester #34 4707 m | Modell apex_v434 | FPS 18
+04:29:57 Versuch #42 | 30 km/h G2 | Strecke 2065 m | Bester #34 4707 m | Modell apex_v434 | FPS 15
+04:30:27 Versuch #42 | 43 km/h G1 | Strecke 2257 m | Bester #34 4707 m | Modell apex_v434 | FPS 14
+04:30:58 Versuch #42 | 7 km/h G-1 | Strecke 2387 m | Bester #34 4707 m | Modell apex_v434 | FPS 14
+04:31:29 Versuch #43 | 31 km/h G1 | Strecke 48 m | Bester #34 4707 m | Modell apex_v434 | FPS 13
+04:32:01 Versuch #43 | 29 km/h G1 | Strecke 245 m | Bester #34 4707 m | Modell apex_v434 | FPS 11
+04:32:01 PROBLEM: FPS nur 11
+04:32:32 Versuch #43 | 0 km/h G1 | Strecke 384 m | Bester #34 4707 m | Modell apex_v434 | FPS 18
+04:32:32 OK wieder: fps
+04:33:03 Versuch #43 | 2 km/h G-1 | Strecke 420 m | Bester #34 4707 m | Modell apex_v434 | FPS 18
+04:33:33 Versuch #43 | 31 km/h G1 | Strecke 646 m | Bester #34 4707 m | Modell apex_v434 | FPS 25
+04:34:04 Versuch #43 | 29 km/h G1 | Strecke 883 m | Bester #34 4707 m | Modell apex_v434 | FPS 21
+04:34:34 Versuch #44 | 24 km/h G1 | Strecke 3 m | Bester #34 4707 m | Modell apex_v434 | FPS 18
+04:35:05 Versuch #44 | 30 km/h G1 | Strecke 212 m | Bester #34 4707 m | Modell apex_v434 | FPS 16
+04:35:36 Versuch #45 | 30 km/h G1 | Strecke 43 m | Bester #34 4707 m | Modell apex_v434 | FPS 13
+04:36:08 Versuch #45 | 31 km/h G1 | Strecke 243 m | Bester #34 4707 m | Modell apex_v434 | FPS 15
+04:36:38 Versuch #45 | 30 km/h G1 | Strecke 485 m | Bester #34 4707 m | Modell apex_v434 | FPS 20
+04:37:09 Versuch #45 | 31 km/h G1 | Strecke 720 m | Bester #34 4707 m | Modell apex_v434 | FPS 12
+04:37:40 Versuch #45 | 30 km/h G1 | Strecke 963 m | Bester #34 4707 m | Modell apex_v434 | FPS 20
+04:38:10 Versuch #45 | 30 km/h G1 | Strecke 1201 m | Bester #34 4707 m | Modell apex_v434 | FPS 38
+04:38:41 Versuch #45 | 31 km/h G1 | Strecke 1439 m | Bester #34 4707 m | Modell apex_v434 | FPS 23
+04:39:12 Versuch #45 | 31 km/h G1 | Strecke 1690 m | Bester #34 4707 m | Modell apex_v434 | FPS 33
+04:39:43 Versuch #45 | 30 km/h G1 | Strecke 1943 m | Bester #34 4707 m | Modell apex_v434 | FPS 23
+04:40:13 Versuch #45 | 30 km/h G1 | Strecke 2178 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+04:40:44 Versuch #45 | 30 km/h G1 | Strecke 2370 m | Bester #34 4707 m | Modell apex_v434 | FPS 13
+04:41:15 Versuch #45 | 30 km/h G1 | Strecke 2556 m | Bester #34 4707 m | Modell apex_v434 | FPS 56
+04:41:46 Versuch #45 | 30 km/h G1 | Strecke 2754 m | Bester #34 4707 m | Modell apex_v434 | FPS 14
+04:42:17 Versuch #45 | 31 km/h G1 | Strecke 2940 m | Bester #34 4707 m | Modell apex_v434 | FPS 13
+04:42:47 Versuch #45 | 30 km/h G1 | Strecke 3115 m | Bester #34 4707 m | Modell apex_v434 | FPS 18
+04:43:18 Versuch #45 | 30 km/h G1 | Strecke 3325 m | Bester #34 4707 m | Modell apex_v434 | FPS 20
+04:43:49 Versuch #45 | 30 km/h G1 | Strecke 3564 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+04:44:20 Versuch #45 | 30 km/h G1 | Strecke 3773 m | Bester #34 4707 m | Modell apex_v434 | FPS 10
+04:44:20 PROBLEM: FPS nur 10
+04:44:51 Versuch #45 | 29 km/h G1 | Strecke 3956 m | Bester #34 4707 m | Modell apex_v434 | FPS 7
+04:45:21 Versuch #46 | 29 km/h G1 | Strecke 135 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+04:45:21 OK wieder: fps
+04:45:52 Versuch #46 | 30 km/h G1 | Strecke 371 m | Bester #34 4707 m | Modell apex_v434 | FPS 20
+04:46:23 Versuch #46 | 30 km/h G1 | Strecke 579 m | Bester #34 4707 m | Modell apex_v434 | FPS 18
+04:46:54 Versuch #46 | 24 km/h G1 | Strecke 819 m | Bester #34 4707 m | Modell apex_v434 | FPS 23
+04:47:25 Versuch #46 | 29 km/h G1 | Strecke 1027 m | Bester #34 4707 m | Modell apex_v434 | FPS 45
+04:47:56 Versuch #46 | 31 km/h G1 | Strecke 1169 m | Bester #34 4707 m | Modell apex_v434 | FPS 23
+04:48:27 Versuch #46 | 30 km/h G1 | Strecke 1375 m | Bester #34 4707 m | Modell apex_v434 | FPS 15
+04:48:57 Versuch #46 | 29 km/h G1 | Strecke 1609 m | Bester #34 4707 m | Modell apex_v434 | FPS 27
+04:49:28 Versuch #46 | 30 km/h G1 | Strecke 1857 m | Bester #34 4707 m | Modell apex_v434 | FPS 27
+04:49:59 Versuch #46 | 7 km/h G-1 | Strecke 2026 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+04:50:29 Versuch #46 | 28 km/h G1 | Strecke 2221 m | Bester #34 4707 m | Modell apex_v434 | FPS 29
+04:51:01 Versuch #46 | 28 km/h G1 | Strecke 2449 m | Bester #34 4707 m | Modell apex_v434 | FPS 13
+04:51:32 Versuch #47 | 0 km/h G1 | Strecke 25 m | Bester #34 4707 m | Modell apex_v434 | FPS 15
+04:52:04 Versuch #47 | 0 km/h G-1 | Strecke 27 m | Bester #34 4707 m | Modell apex_v434 | FPS 14
+04:52:04 PROBLEM: Versuch #47 kommt seit 30s nicht vorwaerts (27 m)
+04:52:34 Versuch #48 | 34 km/h G1 | Strecke 26 m | Bester #34 4707 m | Modell apex_v434 | FPS 37
+04:52:34 OK wieder: steht
+04:53:06 Versuch #48 | 38 km/h G1 | Strecke 307 m | Bester #34 4707 m | Modell apex_v434 | FPS 18
+04:53:37 Versuch #48 | 37 km/h G1 | Strecke 597 m | Bester #34 4707 m | Modell apex_v434 | FPS 21
+04:54:08 Versuch #48 | 38 km/h G1 | Strecke 854 m | Bester #34 4707 m | Modell apex_v434 | FPS 13
+04:54:38 Versuch #48 | 39 km/h G1 | Strecke 1050 m | Bester #34 4707 m | Modell apex_v434 | FPS 17
+04:55:09 Versuch #48 | 33 km/h G1 | Strecke 1313 m | Bester #34 4707 m | Modell apex_v434 | FPS 27
+04:55:40 Versuch #48 | 30 km/h G1 | Strecke 1625 m | Bester #34 4707 m | Modell apex_v434 | FPS 20
+04:56:11 Versuch #48 | 29 km/h G1 | Strecke 1891 m | Bester #34 4707 m | Modell apex_v434 | FPS 23
+04:56:41 Versuch #48 | 32 km/h G1 | Strecke 2144 m | Bester #34 4707 m | Modell apex_v434 | FPS 19
+04:57:12 Versuch #48 | 38 km/h G1 | Strecke 2450 m | Bester #34 4707 m | Modell apex_v434 | FPS 20
+04:57:43 Versuch #48 | 31 km/h G1 | Strecke 2692 m | Bester #34 4707 m | Modell apex_v434 | FPS 14
+04:58:15 Versuch #48 | 37 km/h G1 | Strecke 2948 m | Bester #34 4707 m | Modell apex_v434 | FPS 16
+04:58:45 Versuch #48 | 37 km/h G1 | Strecke 3181 m | Bester #34 4707 m | Modell apex_v434 | FPS 47
+04:59:16 Versuch #48 | 30 km/h G1 | Strecke 3390 m | Bester #34 4707 m | Modell apex_v434 | FPS 11
+04:59:16 PROBLEM: FPS nur 11
+04:59:47 Versuch #48 | 0 km/h G1 | Strecke 3447 m | Bester #34 4707 m | Modell apex_v434 | FPS 12
+04:59:47 OK wieder: fps
+05:00:18 Versuch #48 | 0 km/h G1 | Strecke 3476 m | Bester #34 4707 m | Modell apex_v434 | FPS 14
+05:00:49 Versuch #49 | 37 km/h G1 | Strecke 77 m | Bester #34 4707 m | Modell apex_v435 | FPS 19
+05:01:20 Versuch #49 | 40 km/h G1 | Strecke 384 m | Bester #34 4707 m | Modell apex_v435 | FPS 19
+05:01:50 Versuch #49 | 40 km/h G1 | Strecke 629 m | Bester #34 4707 m | Modell apex_v435 | FPS 17
+05:02:22 Versuch #49 | 40 km/h G1 | Strecke 904 m | Bester #34 4707 m | Modell apex_v435 | FPS 17
+05:02:53 Versuch #49 | 2 km/h G-1 | Strecke 1058 m | Bester #34 4707 m | Modell apex_v435 | FPS 14
+05:03:23 Versuch #49 | 9 km/h G-1 | Strecke 1095 m | Bester #34 4707 m | Modell apex_v435 | FPS 14
+05:03:54 Versuch #50 | 19 km/h G1 | Strecke 3 m | Bester #34 4707 m | Modell apex_v435 | FPS 4
+05:03:54 PROBLEM: FPS nur 4
+05:04:26 Versuch #50 | 20 km/h G1 | Strecke 195 m | Bester #34 4707 m | Modell apex_v435 | FPS 13
+05:04:26 OK wieder: fps
+05:04:57 Versuch #50 | 33 km/h G1 | Strecke 418 m | Bester #34 4707 m | Modell apex_v435 | FPS 22
+05:05:28 Versuch #50 | 40 km/h G1 | Strecke 637 m | Bester #34 4707 m | Modell apex_v435 | FPS 14
+05:05:58 Versuch #50 | 39 km/h G1 | Strecke 887 m | Bester #34 4707 m | Modell apex_v435 | FPS 20
+05:06:29 Versuch #50 | 40 km/h G1 | Strecke 1109 m | Bester #34 4707 m | Modell apex_v435 | FPS 17
+05:07:01 Versuch #50 | 46 km/h G1 | Strecke 1398 m | Bester #34 4707 m | Modell apex_v435 | FPS 21
+05:07:31 Versuch #50 | 28 km/h G1 | Strecke 1701 m | Bester #34 4707 m | Modell apex_v435 | FPS 20
+05:08:02 Versuch #50 | 40 km/h G1 | Strecke 2022 m | Bester #34 4707 m | Modell apex_v435 | FPS 18
+05:08:33 Versuch #50 | 40 km/h G1 | Strecke 2347 m | Bester #34 4707 m | Modell apex_v435 | FPS 18
+05:09:04 Versuch #50 | 39 km/h G1 | Strecke 2660 m | Bester #34 4707 m | Modell apex_v435 | FPS 20
+05:09:34 Versuch #50 | 10 km/h G-1 | Strecke 2838 m | Bester #34 4707 m | Modell apex_v435 | FPS 18
+05:10:05 Versuch #50 | 10 km/h G1 | Strecke 2871 m | Bester #34 4707 m | Modell apex_v435 | FPS 20
+05:10:37 Versuch #51 | 40 km/h G1 | Strecke 48 m | Bester #34 4707 m | Modell apex_v435 | FPS 10
+05:10:37 PROBLEM: FPS nur 10
+05:11:07 Versuch #51 | 42 km/h G1 | Strecke 333 m | Bester #34 4707 m | Modell apex_v435 | FPS 24
+05:11:07 OK wieder: fps
+05:11:38 Versuch #52 | 29 km/h G1 | Strecke 137 m | Bester #34 4707 m | Modell apex_v435 | FPS 19
+05:12:09 Versuch #52 | 30 km/h G1 | Strecke 374 m | Bester #34 4707 m | Modell apex_v435 | FPS 12
+05:12:40 Versuch #52 | 30 km/h G1 | Strecke 590 m | Bester #34 4707 m | Modell apex_v435 | FPS 19
+05:13:11 Versuch #52 | 28 km/h G1 | Strecke 838 m | Bester #34 4707 m | Modell apex_v435 | FPS 24
+05:13:42 Versuch #52 | 26 km/h G1 | Strecke 1071 m | Bester #34 4707 m | Modell apex_v435 | FPS 22
+05:14:12 Versuch #53 | 1 km/h G-1 | Strecke 30 m | Bester #34 4707 m | Modell apex_v435 | FPS 15
+05:14:43 Versuch #53 | 0 km/h G-1 | Strecke 78 m | Bester #34 4707 m | Modell apex_v435 | FPS 19
+05:15:14 Versuch #54 | 30 km/h G1 | Strecke 12 m | Bester #34 4707 m | Modell apex_v435 | FPS 15
+05:15:45 Versuch #54 | 30 km/h G1 | Strecke 253 m | Bester #34 4707 m | Modell apex_v435 | FPS 15
+05:16:16 Versuch #54 | 30 km/h G1 | Strecke 443 m | Bester #34 4707 m | Modell apex_v435 | FPS 17
+05:16:47 Versuch #54 | 30 km/h G1 | Strecke 587 m | Bester #34 4707 m | Modell apex_v435 | FPS 15
+05:17:18 Versuch #54 | 30 km/h G1 | Strecke 801 m | Bester #34 4707 m | Modell apex_v435 | FPS 7
+05:17:18 PROBLEM: FPS nur 7
+05:17:49 Versuch #54 | 28 km/h G1 | Strecke 970 m | Bester #34 4707 m | Modell apex_v435 | FPS 14
+05:17:49 OK wieder: fps
+05:18:20 Versuch #54 | 30 km/h G1 | Strecke 1178 m | Bester #34 4707 m | Modell apex_v435 | FPS 17
+05:18:51 Versuch #54 | 29 km/h G1 | Strecke 1368 m | Bester #34 4707 m | Modell apex_v435 | FPS 14
+05:19:22 Versuch #54 | 31 km/h G1 | Strecke 1559 m | Bester #34 4707 m | Modell apex_v435 | FPS 15
+05:19:53 Versuch #54 | 32 km/h G1 | Strecke 1757 m | Bester #34 4707 m | Modell apex_v435 | FPS 12
+05:20:24 Versuch #54 | 29 km/h G1 | Strecke 1945 m | Bester #34 4707 m | Modell apex_v435 | FPS 20
+05:20:54 Versuch #54 | 29 km/h G1 | Strecke 2139 m | Bester #34 4707 m | Modell apex_v435 | FPS 14
+05:21:26 Versuch #54 | 30 km/h G1 | Strecke 2306 m | Bester #34 4707 m | Modell apex_v435 | FPS 46
+05:21:58 Versuch #54 | 31 km/h G1 | Strecke 2456 m | Bester #34 4707 m | Modell apex_v435 | FPS 8
+05:21:58 PROBLEM: FPS nur 8
+05:22:29 Versuch #54 | 28 km/h G1 | Strecke 2621 m | Bester #34 4707 m | Modell apex_v435 | FPS 14
+05:22:29 OK wieder: fps
+05:23:00 Versuch #54 | 30 km/h G1 | Strecke 2787 m | Bester #34 4707 m | Modell apex_v435 | FPS 12
+05:23:31 Versuch #54 | 28 km/h G1 | Strecke 2961 m | Bester #34 4707 m | Modell apex_v435 | FPS 13
+05:24:02 Versuch #54 | 28 km/h G1 | Strecke 3171 m | Bester #34 4707 m | Modell apex_v435 | FPS 19
+05:24:33 Versuch #54 | 4 km/h G1 | Strecke 3291 m | Bester #34 4707 m | Modell apex_v435 | FPS 15
+05:25:04 Versuch #54 | 1 km/h G1 | Strecke 3338 m | Bester #34 4707 m | Modell apex_v435 | FPS 11
+05:25:04 PROBLEM: FPS nur 11
+05:25:35 Versuch #55 | 28 km/h G1 | Strecke 111 m | Bester #34 4707 m | Modell apex_v435 | FPS 16
+05:25:35 OK wieder: fps
+05:26:06 Versuch #55 | 30 km/h G1 | Strecke 300 m | Bester #34 4707 m | Modell apex_v435 | FPS 7
+05:26:06 PROBLEM: FPS nur 7
+05:26:37 Versuch #55 | 31 km/h G1 | Strecke 494 m | Bester #34 4707 m | Modell apex_v435 | FPS 12
+05:26:37 OK wieder: fps
+05:27:08 Versuch #55 | 30 km/h G1 | Strecke 697 m | Bester #34 4707 m | Modell apex_v435 | FPS 17
+05:27:39 Versuch #55 | 31 km/h G1 | Strecke 882 m | Bester #34 4707 m | Modell apex_v435 | FPS 14
+05:28:10 Versuch #55 | 30 km/h G1 | Strecke 1056 m | Bester #34 4707 m | Modell apex_v435 | FPS 24
+05:28:41 Versuch #55 | 30 km/h G1 | Strecke 1266 m | Bester #34 4707 m | Modell apex_v435 | FPS 18
+05:29:11 Versuch #55 | 30 km/h G1 | Strecke 1501 m | Bester #34 4707 m | Modell apex_v435 | FPS 22
+05:29:42 Versuch #55 | 30 km/h G1 | Strecke 1716 m | Bester #34 4707 m | Modell apex_v435 | FPS 15
+05:30:13 Versuch #55 | 30 km/h G1 | Strecke 1900 m | Bester #34 4707 m | Modell apex_v435 | FPS 17
+05:30:44 Versuch #55 | 30 km/h G1 | Strecke 2122 m | Bester #34 4707 m | Modell apex_v435 | FPS 10
+05:30:44 PROBLEM: FPS nur 10
+05:31:14 Versuch #55 | 24 km/h G1 | Strecke 2301 m | Bester #34 4707 m | Modell apex_v435 | FPS 14
+05:31:14 OK wieder: fps
+05:31:45 Versuch #56 | 24 km/h G1 | Strecke 160 m | Bester #34 4707 m | Modell apex_v435 | FPS 15
+05:32:16 Versuch #56 | 39 km/h G1 | Strecke 373 m | Bester #34 4707 m | Modell apex_v435 | FPS 16
+05:32:47 Versuch #56 | 42 km/h G1 | Strecke 687 m | Bester #34 4707 m | Modell apex_v435 | FPS 14
+05:33:18 Versuch #56 | 39 km/h G1 | Strecke 1005 m | Bester #34 4707 m | Modell apex_v435 | FPS 20
+05:33:49 Versuch #56 | 37 km/h G1 | Strecke 1332 m | Bester #34 4707 m | Modell apex_v435 | FPS 17
+05:34:20 Versuch #56 | 39 km/h G1 | Strecke 1617 m | Bester #34 4707 m | Modell apex_v435 | FPS 26
+05:34:51 Versuch #56 | 33 km/h G1 | Strecke 1903 m | Bester #34 4707 m | Modell apex_v435 | FPS 24
+05:35:21 Versuch #56 | 39 km/h G1 | Strecke 2214 m | Bester #34 4707 m | Modell apex_v435 | FPS 20
+05:35:52 Versuch #56 | 40 km/h G1 | Strecke 2483 m | Bester #34 4707 m | Modell apex_v435 | FPS 15
+05:36:23 Versuch #56 | 36 km/h G1 | Strecke 2738 m | Bester #34 4707 m | Modell apex_v435 | FPS 15
+05:36:54 Versuch #56 | 26 km/h G1 | Strecke 2998 m | Bester #34 4707 m | Modell apex_v435 | FPS 16
+05:37:25 Versuch #56 | 37 km/h G1 | Strecke 3238 m | Bester #34 4707 m | Modell apex_v435 | FPS 12
+05:37:56 Versuch #56 | 39 km/h G1 | Strecke 3495 m | Bester #34 4707 m | Modell apex_v435 | FPS 8
+05:37:56 PROBLEM: FPS nur 8
+05:38:27 Versuch #56 | 39 km/h G1 | Strecke 3810 m | Bester #34 4707 m | Modell apex_v435 | FPS 18
+05:38:27 OK wieder: fps
+05:38:58 Versuch #56 | 45 km/h G1 | Strecke 4064 m | Bester #34 4707 m | Modell apex_v435 | FPS 16
+05:39:29 Versuch #56 | 40 km/h G1 | Strecke 4337 m | Bester #34 4707 m | Modell apex_v435 | FPS 18
+05:40:00 Versuch #56 | 43 km/h G1 | Strecke 4625 m | Bester #34 4707 m | Modell apex_v435 | FPS 19
+05:40:31 Versuch #56 | 42 km/h G1 | Strecke 4912 m | Bester #34 4707 m | Modell apex_v435 | FPS 15
+05:41:01 Versuch #57 | 40 km/h G1 | Strecke 41 m | Bester #56 5068 m | Modell apex_v435 | FPS 18
+05:41:33 Versuch #57 | 39 km/h G1 | Strecke 348 m | Bester #56 5068 m | Modell apex_v435 | FPS 16
+05:42:04 Versuch #57 | 38 km/h G1 | Strecke 590 m | Bester #56 5068 m | Modell apex_v435 | FPS 55
+05:42:35 Versuch #57 | 0 km/h G1 | Strecke 655 m | Bester #56 5068 m | Modell apex_v435 | FPS 12
+05:43:05 Versuch #57 | 6 km/h G-1 | Strecke 679 m | Bester #56 5068 m | Modell apex_v435 | FPS 17
+05:43:36 Versuch #58 | 38 km/h G1 | Strecke 83 m | Bester #56 5068 m | Modell apex_v435 | FPS 15
+05:44:08 Versuch #58 | 38 km/h G1 | Strecke 284 m | Bester #56 5068 m | Modell apex_v435 | FPS 22
+05:44:39 Versuch #58 | 42 km/h G1 | Strecke 477 m | Bester #56 5068 m | Modell apex_v435 | FPS 23
+05:45:09 Versuch #58 | 40 km/h G1 | Strecke 688 m | Bester #56 5068 m | Modell apex_v435 | FPS 11
+05:45:09 PROBLEM: FPS nur 11
+05:45:40 Versuch #58 | 40 km/h G1 | Strecke 935 m | Bester #56 5068 m | Modell apex_v435 | FPS 17
+05:45:40 OK wieder: fps
+05:46:11 Versuch #58 | 8 km/h G-1 | Strecke 1047 m | Bester #56 5068 m | Modell apex_v435 | FPS 57
+05:46:43 Versuch #59 | 0 km/h G0 | Strecke 0 m | Bester #56 5068 m | Modell apex_v435 | FPS 46
+05:47:14 Versuch #59 | 42 km/h G1 | Strecke 253 m | Bester #56 5068 m | Modell apex_v435 | FPS 21
+05:47:45 Versuch #59 | 1 km/h G1 | Strecke 507 m | Bester #56 5068 m | Modell apex_v435 | FPS 18
+05:48:17 Versuch #59 | 35 km/h G1 | Strecke 820 m | Bester #56 5068 m | Modell apex_v435 | FPS 32
+05:48:48 Versuch #59 | 35 km/h G1 | Strecke 1069 m | Bester #56 5068 m | Modell apex_v435 | FPS 21
+05:49:18 Versuch #59 | 0 km/h G1 | Strecke 1192 m | Bester #56 5068 m | Modell apex_v435 | FPS 19
+05:49:49 Versuch #59 | 42 km/h G1 | Strecke 1425 m | Bester #56 5068 m | Modell apex_v435 | FPS 19
+05:50:21 Versuch #59 | 38 km/h G1 | Strecke 1704 m | Bester #56 5068 m | Modell apex_v435 | FPS 19
+05:50:52 Versuch #59 | 36 km/h G2 | Strecke 1916 m | Bester #56 5068 m | Modell apex_v435 | FPS 12
+05:51:22 Versuch #60 | 32 km/h G1 | Strecke 11 m | Bester #56 5068 m | Modell apex_v435 | FPS 19
+05:51:53 Versuch #60 | 30 km/h G1 | Strecke 258 m | Bester #56 5068 m | Modell apex_v435 | FPS 26
+05:52:25 Versuch #60 | 30 km/h G1 | Strecke 505 m | Bester #56 5068 m | Modell apex_v435 | FPS 24
+05:52:56 Versuch #60 | 30 km/h G1 | Strecke 746 m | Bester #56 5068 m | Modell apex_v435 | FPS 24
+05:53:27 Versuch #60 | 30 km/h G1 | Strecke 973 m | Bester #56 5068 m | Modell apex_v435 | FPS 14
+05:53:58 Versuch #60 | 24 km/h G1 | Strecke 1149 m | Bester #56 5068 m | Modell apex_v435 | FPS 15
+05:54:29 Versuch #60 | 30 km/h G1 | Strecke 1325 m | Bester #56 5068 m | Modell apex_v435 | FPS 15
+05:54:59 Versuch #60 | 30 km/h G1 | Strecke 1520 m | Bester #56 5068 m | Modell apex_v435 | FPS 15
+05:55:30 Versuch #60 | 30 km/h G1 | Strecke 1707 m | Bester #56 5068 m | Modell apex_v435 | FPS 13
+05:56:02 Versuch #60 | 29 km/h G1 | Strecke 1884 m | Bester #56 5068 m | Modell apex_v435 | FPS 20
+05:56:32 Versuch #60 | 1 km/h G1 | Strecke 1995 m | Bester #56 5068 m | Modell apex_v435 | FPS 26
+05:57:03 Versuch #61 | 29 km/h G1 | Strecke 127 m | Bester #56 5068 m | Modell apex_v435 | FPS 21
+05:57:34 Versuch #61 | 30 km/h G1 | Strecke 368 m | Bester #56 5068 m | Modell apex_v435 | FPS 18
+05:58:05 Versuch #61 | 31 km/h G1 | Strecke 554 m | Bester #56 5068 m | Modell apex_v435 | FPS 10
+05:58:05 PROBLEM: FPS nur 10
+05:58:36 Versuch #61 | 29 km/h G1 | Strecke 730 m | Bester #56 5068 m | Modell apex_v435 | FPS 5
+05:59:08 Versuch #61 | 9 km/h G-1 | Strecke 840 m | Bester #56 5068 m | Modell apex_v435 | FPS 13
+05:59:08 OK wieder: fps
+05:59:39 Versuch #61 | 1 km/h G1 | Strecke 864 m | Bester #56 5068 m | Modell apex_v435 | FPS 13
+06:00:10 Versuch #61 | 10 km/h G-1 | Strecke 874 m | Bester #56 5068 m | Modell apex_v435 | FPS 11
+06:00:10 PROBLEM: FPS nur 11
+06:00:41 Versuch #62 | 30 km/h G1 | Strecke 175 m | Bester #56 5068 m | Modell apex_v435 | FPS 30
+06:00:41 OK wieder: fps
+06:01:12 Versuch #62 | 30 km/h G1 | Strecke 417 m | Bester #56 5068 m | Modell apex_v435 | FPS 20
+06:02:17 PROBLEM: Spiel antwortet nicht (MCP-Timeout) - laedt es gerade oder haengt es?
+06:09:54 BEAMNG-NEUSTART (haengt)
+06:10:45 lade Map east_coast_usa
+06:15:47 PROBLEM: Map laedt nicht
+06:16:17 PROBLEM: BeamNG laeuft nicht mehr (abgestuerzt oder beendet)
+06:16:47 BEAMNG-NEUSTART (abgestuerzt)
+06:17:18 lade Map east_coast_usa
+06:22:21 PROBLEM: Map laedt nicht
+06:23:03 OK wieder: spiel
+06:25:10 OK wieder: haengt
+06:25:10 PROBLEM: APEX-Status unlesbar: APEX nicht geladen
+06:25:12 AUTO-START APEX: APEX freie Fahrt (apex_v435): Start an neuem Startpunkt | Vision schaut zu (UDP 47801 -> 47802)
+06:25:43 OK wieder: apex
+06:25:43 Versuch #2 | 0 km/h G1 | Strecke 22 m | Bester #1 0 m | Modell apex_v435 | FPS 45
+06:26:14 Versuch #2 | 4 km/h G1 | Strecke 45 m | Bester #1 0 m | Modell apex_v435 | FPS 31
+06:26:45 Versuch #3 | 44 km/h G1 | Strecke 53 m | Bester #2 64 m | Modell apex_v435 | FPS 21
+06:27:16 Versuch #3 | 36 km/h G1 | Strecke 394 m | Bester #2 64 m | Modell apex_v435 | FPS 20
+06:27:46 Versuch #3 | 37 km/h G1 | Strecke 694 m | Bester #2 64 m | Modell apex_v435 | FPS 19
+06:28:17 Versuch #3 | 40 km/h G1 | Strecke 978 m | Bester #2 64 m | Modell apex_v435 | FPS 16
+06:28:48 Versuch #3 | 42 km/h G1 | Strecke 1273 m | Bester #2 64 m | Modell apex_v435 | FPS 50
+06:29:18 Versuch #3 | 39 km/h G1 | Strecke 1561 m | Bester #2 64 m | Modell apex_v435 | FPS 16
+06:29:49 Versuch #3 | 39 km/h G1 | Strecke 1813 m | Bester #2 64 m | Modell apex_v435 | FPS 16
+06:30:20 Versuch #3 | 40 km/h G1 | Strecke 2098 m | Bester #2 64 m | Modell apex_v435 | FPS 17
+06:30:51 Versuch #3 | 31 km/h G1 | Strecke 2409 m | Bester #2 64 m | Modell apex_v435 | FPS 34
+06:31:22 Versuch #3 | 37 km/h G1 | Strecke 2665 m | Bester #2 64 m | Modell apex_v435 | FPS 56
+06:31:53 Versuch #3 | 40 km/h G1 | Strecke 2921 m | Bester #2 64 m | Modell apex_v435 | FPS 10
+06:31:53 PROBLEM: FPS nur 10
+06:32:24 Versuch #3 | 39 km/h G1 | Strecke 3159 m | Bester #2 64 m | Modell apex_v435 | FPS 14
+06:32:24 OK wieder: fps
+06:32:55 Versuch #3 | 40 km/h G1 | Strecke 3440 m | Bester #2 64 m | Modell apex_v435 | FPS 22
+06:33:26 Versuch #3 | 44 km/h G1 | Strecke 3746 m | Bester #2 64 m | Modell apex_v435 | FPS 17
+06:33:57 Versuch #3 | 40 km/h G1 | Strecke 4054 m | Bester #2 64 m | Modell apex_v435 | FPS 19
+06:34:27 Versuch #2 | 41 km/h G1 | Strecke 143 m | Bester #1 0 m | Modell apex_v435 | FPS 26
+06:34:58 Versuch #2 | 35 km/h G1 | Strecke 446 m | Bester #1 0 m | Modell apex_v435 | FPS 10
+06:34:58 PROBLEM: FPS nur 10
+06:35:30 Versuch #2 | 46 km/h G1 | Strecke 749 m | Bester #1 0 m | Modell apex_v435 | FPS 17
+06:35:30 OK wieder: fps
+06:36:01 Versuch #2 | 41 km/h G1 | Strecke 1066 m | Bester #1 0 m | Modell apex_v435 | FPS 18
+06:36:31 Versuch #2 | 40 km/h G1 | Strecke 125 m | Bester #1 0 m | Modell apex_v435 | FPS 49
+06:36:31 PROBLEM: Versuch #2 kommt seit 30s nicht vorwaerts (125 m)
+06:37:02 Versuch #2 | 44 km/h G1 | Strecke 447 m | Bester #1 0 m | Modell apex_v435 | FPS 32
+06:37:02 OK wieder: steht
+06:37:33 Versuch #2 | 41 km/h G1 | Strecke 757 m | Bester #1 0 m | Modell apex_v435 | FPS 6
+06:37:33 PROBLEM: FPS nur 6
+06:37:54 Versuch #2 | 43 km/h G1 | Strecke 974 m | Bester #1 0 m | Modell apex_v435 | FPS 22
+06:38:24 Versuch #2 | 36 km/h G1 | Strecke 1296 m | Bester #1 0 m | Modell apex_v435 | FPS 22
