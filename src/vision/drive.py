@@ -361,7 +361,8 @@ def main():
                     "crashes": ep.last["crash"] if ep.last else 0})
         # Pruefung faellig? (laufende Mitlern-Fahrt wird dafuer beendet)
         res = None
-        if ep is not None and not human:                       # nie, waehrend Elias faehrt
+        exam_running = ep is not None and ep.cfg.get("eval") and ep.cfg.get("phase") == "drive"
+        if ep is not None and not human and not exam_running:   # nie, waehrend Elias faehrt / waehrend einer Pruefung
             res = exam.tick(now, model_ready())     # Kamera-Netz faehrt erst ab 3000 Lernschritten + 30k Bildern
         if res == "switch":
             save_exam()
