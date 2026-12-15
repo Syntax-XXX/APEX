@@ -397,11 +397,13 @@
  "base": "apex_v430",
  "gen": {
   "phase": "champ",
-  "champ": [],
+  "champ": [
+   3048.82578624674
+  ],
   "cand": [],
   "candidate": null,
   "n": 153,
-  "seen": 2345,
+  "seen": 2346,
   "conf": []
  },
  "curr": {

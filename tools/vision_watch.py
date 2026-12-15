@@ -104,9 +104,10 @@ def check(since, lua_pos):
     # 4) Vision-Trainer
     st = [l for l in vl if re.match(r"^\d\d:\d\d:\d\d Schritt \d+", l)]
     if st:
-        m = re.match(r"^(\d\d:\d\d:\d\d) Schritt (\d+) \(([\d.]+)/s\).*Lenkung ([\d.]+)", st[-1])
+        m = re.match(r"^(\d\d:\d\d:\d\d) Schritt (\d+) \(([\d.]+)/s\)(?:.*Lenkung ([\d.]+))?", st[-1])
         if m:
-            lines.append(f"Kamera-Netz lernt: Schritt {m.group(2)} ({m.group(3)}/s), Lenk-Abw. Test {float(m.group(4)):.3f}")
+            dev = f", Lenk-Abw. Test {float(m.group(4)):.3f}" if m.group(4) else ""
+            lines.append(f"Kamera-Netz lernt: Schritt {m.group(2)} ({m.group(3)}/s){dev}")
             if hhmm_age(m.group(1), now) > 600:
                 problems.append("Vision-Trainer hat seit > 10 min keinen Schritt gemeldet")
     # 5) Fahrten seit dem letzten Bericht
