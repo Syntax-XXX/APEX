@@ -89,6 +89,10 @@ def check(model, ds, n=512):
 
 def main():
     global STOP
+    try:
+        os.setpriority(os.PRIO_PROCESS, 0, 10)     # wie der Dauer-Trainer: Spiel + Kamera-Fahrer haben Vorrang,
+    except OSError:                                # und beide Trainer teilen sich die CPU fair
+        pass
     signal.signal(signal.SIGTERM, lambda *a: globals().__setitem__("STOP", True))
     EPS.mkdir(parents=True, exist_ok=True)
     MD.mkdir(parents=True, exist_ok=True)
