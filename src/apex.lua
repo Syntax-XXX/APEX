@@ -745,7 +745,14 @@ local function linkList(adj, k)
   return l
 end
 local function levelId() return (getCurrentLevelIdentifier and getCurrentLevelIdentifier()) or "west_coast_usa" end
-function pickGoodStarts(seed, n)
+-- Befahrbarkeit einer Kante (Links sind auf manchen Maps nur in eine Richtung gespeichert)
+local function linkDriv(m, a, b)
+  local na, nb = m.nodes[a], m.nodes[b]
+  local l = (na and na.links and na.links[b]) or (nb and nb.links and nb.links[a])
+  return l and l.drivability or 1
+end
+-- minDriv (optional): nur Startpunkte auf Strassen mit mind. dieser Befahrbarkeit (1 = Asphalt, 0 = Feldweg)
+function pickGoodStarts(seed, n, minDriv)
   local m = map.getMap()
   local adj = adjacency(m)
   local cand = {}
@@ -754,7 +761,8 @@ function pickGoodStarts(seed, n)
     cand = {}
     for k, nd in pairs(m.nodes) do
       local l = linkList(adj, k)
-      if #l == 2 and (nd.radius or 0) >= lv[1] then
+      if #l == 2 and (nd.radius or 0) >= lv[1]
+          and (not minDriv or (linkDriv(m, k, l[1]) >= minDriv and linkDriv(m, k, l[2]) >= minDriv)) then
         local a, b = m.nodes[l[1]], m.nodes[l[2]]
         if a and b and (not lv[3] or (#linkList(adj, l[1]) == 2 and #linkList(adj, l[2]) == 2)) then
           local d1 = vec3(nd.pos.x - a.pos.x, nd.pos.y - a.pos.y, 0)
@@ -903,10 +911,16 @@ local function newAttempt(reason)
       O.startGen = gen
       O.starts = pickGoodStarts(gen, 6)
     end
-    if VIS.on and (A.n % 3 == 0 or #O.starts == 0) then O.starts = pickGoodStarts(5000 + A.n, 6) end  -- Vision: viele Orte sehen
-    if #O.starts > 0 then
-      O.startSlot = (A.n % #O.starts) + 1
-      local st0 = O.starts[O.startSlot]
+    -- Kamera-Netz: eigene Startpunkte (viele Orte, nur Asphalt - auf Feldwegen ohne Markierung sieht es noch nichts);
+    -- die Generations-Startpunkte von APEX bleiben unberuehrt (Champion + Herausforderer fahren dieselben)
+    local starts = O.starts
+    if VIS.on then
+      if A.n % 3 == 0 or not O.visStarts or #O.visStarts == 0 then O.visStarts = pickGoodStarts(5000 + A.n, 6, 0.9) end
+      if #O.visStarts > 0 then starts = O.visStarts end
+    end
+    if #starts > 0 then
+      O.startSlot = (A.n % #starts) + 1
+      local st0 = starts[O.startSlot]
       startPose = { pos = st0.pos, rot = st0.rot }
     end
   end
