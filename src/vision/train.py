@@ -72,9 +72,13 @@ def check(model, ds, n=512):
     if T < net.K + 10:
         return None
     ts = np.linspace(net.K - 1, T - 1, min(n, T - net.K + 1)).astype(int)
-    img = np.stack([e["frames"][t - net.K + 1:t + 1] for t in ts])
-    x = net.to_input(torch.from_numpy(img).to(DEV))
-    o = model(x, torch.from_numpy(e["scal"][ts]).to(DEV)).cpu()
+    outs = []
+    for i in range(0, len(ts), 64):        # in Haeppchen: 512 Bilder 320x160 auf einmal = 0,9 GB (GPU teilt mit APEX)
+        tt = ts[i:i + 64]
+        img = np.stack([e["frames"][t - net.K + 1:t + 1] for t in tt])
+        x = net.to_input(torch.from_numpy(img).to(DEV))
+        outs.append(model(x, torch.from_numpy(e["scal"][tt]).to(DEV)).cpu())
+    o = torch.cat(outs)
     lab = torch.from_numpy(e["label"][ts])
     st = (torch.tanh(o[:, 0]) - lab[:, 0]).abs().mean().item()
     th = (torch.sigmoid(o[:, 1]) - lab[:, 1]).abs().mean().item()
@@ -159,7 +163,12 @@ def main():
         if now - t_save > SAVE_EVERY:
             t_save = now
             model.eval()
-            c = check(model, ds)
+            try:
+                c = check(model, ds)
+            except torch.OutOfMemoryError:            # Kontrolle ist Nebensache - Training laeuft weiter
+                torch.cuda.empty_cache()
+                c = None
+                log("WARNUNG: Kontrolle uebersprungen (GPU-Speicher knapp)")
             model.train()
             rate = (step - s_rate) / max(1e-6, now - t_rate)
             t_rate, s_rate = now, step

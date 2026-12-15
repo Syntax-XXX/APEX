@@ -218,7 +218,10 @@ def main():
                     S.log(f"Fahrer zurueckgesetzt auf Champion {after['champion']} (Kritiker behalten Wissen)")
         if time.time() - last_reload > RELOAD_S or rb is None:
             last_reload = time.time()
+            rb = None                                  # alten Replay erst freigeben (sonst kurz doppelt im Speicher)
+            torch.cuda.empty_cache()                   # ... und Reserve zurueckgeben: die P100 teilt sich das Kamera-Netz
             rb, n_eps = build_replay(mu, sd)
+            torch.cuda.empty_cache()
             if rb is None:
                 time.sleep(5); continue
             S.log(f"Replay: {len(rb['x'])} Momente aus {n_eps} Versuchen | {s_rate:.0f} Schritte/s auf der P100")
