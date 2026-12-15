@@ -63,7 +63,7 @@ def verdict_text(s):
     if s["lat_mean"] > 0.4:
         why.append(f"Spur {s['lat_mean']:.2f} m > 0.4")
     if s["lane_frac"] < 0.95:
-        why.append(f"{s['lane_frac']:.0%} drin < 95%")
+        why.append(f"{s['lane_frac']:.1%} drin < 95%")
     return "-> BESTANDEN" if not why else "-> nicht bestanden (" + ", ".join(why) + ")"
 
 
