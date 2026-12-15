@@ -28,7 +28,7 @@ POLICY_DELAY = 2
 CRASH_EV_PEN = 40      # Selbstbefreiung: Strafe pro Crash-Ereignis (Versuch laeuft weiter)
 NSTEP = 3              # n-Schritt-Lernen: Belohnungen 3 Schritte (0,3 s) zusammen -> schnellere Rueckmeldung
 TAU = 0.005
-RELOAD_S = 60
+RELOAD_S = 300              # Replay-Neuaufbau dauert 1,5-5 min (Kamera-Training verdraengt den Datei-Cache) -> seltener
 NA = 5                 # Aktionen: st, th, br, cl, rueckwaerts (v4)
 LO = torch.tensor([-1, 0, 0, 0, 0], device=dev, dtype=torch.float32)
 HI = torch.tensor([1, 1, 1, 1, 1], device=dev, dtype=torch.float32)
