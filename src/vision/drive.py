@@ -53,6 +53,20 @@ class FakeGrabber:
         pass
 
 
+def verdict_text(s):
+    """Fahrlehrer-Urteil einer Pruefungsfahrt mit Grund (gleiche Regeln wie Coach.passed)."""
+    why = []
+    if s["dist"] < 1500:
+        why.append(f"nur {s['dist']:.0f} m")
+    if s["crashes"] > 0:
+        why.append(f"{s['crashes']} Crashs")
+    if s["lat_mean"] > 0.4:
+        why.append(f"Spur {s['lat_mean']:.2f} m > 0.4")
+    if s["lane_frac"] < 0.95:
+        why.append(f"{s['lane_frac']:.0%} drin < 95%")
+    return "-> BESTANDEN" if not why else "-> nicht bestanden (" + ", ".join(why) + ")"
+
+
 def overlaps(a, b):
     return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
 
@@ -271,9 +285,12 @@ def main():
             save_exam()
         else:
             kind = {"watch": "MITLERNEN", "mensch": "ELIAS FAEHRT", "drive": "PRUEFUNG" if s["eval"] else "Uebung"}[ph]
+            verdict = ""
+            if ph == "drive" and s["eval"] and not str(s["reason"]).startswith("Wechsel"):
+                verdict = " | " + verdict_text(s)
             log(f"{kind} #{s['n']} {s['cap']:.0f} km/h Lehrer {s['beta']:.0%}: {s['dist']:.0f} m in {s['time']:.0f} s | "
                 f"{s['reason']} | Crashs {s['crashes']} | Spur {s['lat_mean']:.2f} m, {s['lane_frac']:.0%} drin"
-                + (f" | Kamera-Netz Lenk-Abw. {s['agree_st']:.3f}" if s["student_frac"] > 0 else ""))
+                + (f" | Kamera-Netz Lenk-Abw. {s['agree_st']:.3f}" if s["student_frac"] > 0 else "") + verdict)
         if msg:
             log(msg)
         write_status(s)
@@ -444,7 +461,7 @@ def main():
             if ph == "exam":
                 why = exam.abort(tele)
             elif ep.cfg["eval"] and tele["prog"] >= coach.eval_dist():
-                why = "Pruefung bestanden"
+                why = "Pruefung 1500 m geschafft"     # bestanden erst, wenn auch Crashs/Spur passen (Fahrlehrer-Urteil)
             if why:
                 ep.passed_sent = True
                 link.send(proto.encode_reset(why))
